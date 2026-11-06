@@ -46,6 +46,33 @@ While these systems provide established eviction mechanisms, CacheMorph focuses 
 
 The cache engine and adaptive logic will be implemented in Java. Python will be used for the dashboard and visualization.
 
+## Development Setup
+
+### Prerequisites
+- JDK 21
+- Apache Maven
+
+Verify the installations:
+
+```bash
+java -version
+mvn -version
+```
+
+### Build
+Compile the project:
+
+```bash
+mvn clean compile
+```
+
+### Run
+Execute the application:
+
+```bash
+java -cp target/classes io.github.virajgadhe.cachemorph.App
+```
+
 ## Project Status
 
 **Under Development**
