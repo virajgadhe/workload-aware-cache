@@ -97,8 +97,7 @@ class FifoPolicyTest {
 
         assertThrows(
                 IllegalArgumentException.class,
-                () -> policy.onInsert(second)
-        );
+                () -> policy.onInsert(second));
 
         assertSame(first, policy.selectVictim().orElseThrow());
     }
@@ -115,8 +114,7 @@ class FifoPolicyTest {
 
         assertThrows(
                 IllegalStateException.class,
-                () -> policy.onRemove(unknown)
-        );
+                () -> policy.onRemove(unknown));
 
         assertSame(a, policy.selectVictim().orElseThrow());
     }
@@ -165,8 +163,7 @@ class FifoPolicyTest {
 
         assertThrows(
                 IllegalArgumentException.class,
-                () -> policy.rebuild(List.of(first, duplicate))
-        );
+                () -> policy.rebuild(List.of(first, duplicate)));
 
         assertSame(existing, policy.selectVictim().orElseThrow());
     }
@@ -178,26 +175,22 @@ class FifoPolicyTest {
 
         assertThrows(
                 NullPointerException.class,
-                () -> policy.onInsert(null)
-        );
+                () -> policy.onInsert(null));
 
         assertThrows(
                 NullPointerException.class,
-                () -> policy.rebuild(null)
-        );
+                () -> policy.rebuild(null));
     }
 
     private CacheEntry<String, Integer> createEntry(
             String key,
             Integer value,
-            long insertionOrder
-    ) {
+            long insertionOrder) {
         return new CacheEntry<>(
                 key,
                 value,
                 insertionOrder,
                 insertionOrder,
-                1
-        );
+                1);
     }
 }

@@ -50,8 +50,7 @@ public final class LruPolicy<K, V> implements ReplacementPolicy<K, V> {
 
         if (nodes.containsKey(entry.getKey())) {
             throw new IllegalArgumentException(
-                    "Entry already exists in LRU policy"
-            );
+                    "Entry already exists in LRU policy");
         }
 
         Node<K, V> node = new Node<>(entry);
@@ -96,8 +95,7 @@ public final class LruPolicy<K, V> implements ReplacementPolicy<K, V> {
 
         Objects.requireNonNull(entries, "Entries cannot be null");
 
-        ArrayList<CacheEntry<K, V>> orderedEntries =
-                new ArrayList<>(entries);
+        ArrayList<CacheEntry<K, V>> orderedEntries = new ArrayList<>(entries);
 
         Set<K> keys = new HashSet<>();
 
@@ -108,20 +106,15 @@ public final class LruPolicy<K, V> implements ReplacementPolicy<K, V> {
 
             if (!keys.add(entry.getKey())) {
                 throw new IllegalArgumentException(
-                        "Duplicate cache entry key"
-                );
+                        "Duplicate cache entry key");
             }
         }
 
         // Sort by access history, using insertion order as a tie-breaker.
         orderedEntries.sort(
                 Comparator.comparingLong(
-                        (CacheEntry<K, V> entry) ->
-                                entry.getLastAccessOrder()
-                ).thenComparingLong(
-                        entry -> entry.getInsertionOrder()
-                )
-        );
+                        (CacheEntry<K, V> entry) -> entry.getLastAccessOrder()).thenComparingLong(
+                                entry -> entry.getInsertionOrder()));
 
         // Reset the existing policy state.
         nodes.clear();
@@ -143,8 +136,7 @@ public final class LruPolicy<K, V> implements ReplacementPolicy<K, V> {
 
         if (node == null || node.entry != entry) {
             throw new IllegalStateException(
-                    "Entry is not registered in LRU policy"
-            );
+                    "Entry is not registered in LRU policy");
         }
 
         return node;

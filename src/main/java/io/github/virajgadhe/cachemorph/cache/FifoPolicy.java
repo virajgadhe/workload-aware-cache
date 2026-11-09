@@ -27,8 +27,7 @@ public final class FifoPolicy<K, V> implements ReplacementPolicy<K, V> {
 
         if (!registeredKeys.add(entry.getKey())) {
             throw new IllegalArgumentException(
-                    "An entry with this key is already registered"
-            );
+                    "An entry with this key is already registered");
         }
 
         insertionOrder.addLast(entry);
@@ -55,8 +54,7 @@ public final class FifoPolicy<K, V> implements ReplacementPolicy<K, V> {
 
         if (!insertionOrder.remove(entry)) {
             throw new IllegalStateException(
-                    "Entry is not registered in FIFO policy"
-            );
+                    "Entry is not registered in FIFO policy");
         }
 
         registeredKeys.remove(entry.getKey());
@@ -73,8 +71,7 @@ public final class FifoPolicy<K, V> implements ReplacementPolicy<K, V> {
 
         Objects.requireNonNull(entries, "Entries cannot be null");
 
-        ArrayList<CacheEntry<K, V>> orderedEntries =
-                new ArrayList<>(entries);
+        ArrayList<CacheEntry<K, V>> orderedEntries = new ArrayList<>(entries);
 
         Set<K> rebuiltKeys = new HashSet<>();
 
@@ -85,15 +82,13 @@ public final class FifoPolicy<K, V> implements ReplacementPolicy<K, V> {
 
             if (!rebuiltKeys.add(entry.getKey())) {
                 throw new IllegalArgumentException(
-                        "Duplicate cache entry key"
-                );
+                        "Duplicate cache entry key");
             }
         }
 
         // Restore the original insertion order.
         orderedEntries.sort(
-                Comparator.comparingLong(CacheEntry::getInsertionOrder)
-        );
+                Comparator.comparingLong(CacheEntry::getInsertionOrder));
 
         insertionOrder.clear();
         registeredKeys.clear();
