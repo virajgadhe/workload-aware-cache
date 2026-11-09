@@ -11,7 +11,6 @@ class CacheEngineTest {
 
     @Test
     void putAndGetWorksWithFifoPolicy() {
-
         CacheEngine<String, Integer> cache =
                 new CacheEngine<>(3, new FifoPolicy<>());
 
@@ -24,7 +23,6 @@ class CacheEngineTest {
 
     @Test
     void fifoPolicyEvictsOldestEntry() {
-
         CacheEngine<String, Integer> cache =
                 new CacheEngine<>(2, new FifoPolicy<>());
 
@@ -39,7 +37,6 @@ class CacheEngineTest {
 
     @Test
     void fifoAccessDoesNotChangeInsertionOrder() {
-
         CacheEngine<String, Integer> cache =
                 new CacheEngine<>(2, new FifoPolicy<>());
 
@@ -56,7 +53,6 @@ class CacheEngineTest {
 
     @Test
     void lruPolicyEvictsLeastRecentlyUsedEntry() {
-
         CacheEngine<String, Integer> cache =
                 new CacheEngine<>(2, new LruPolicy<>());
 
@@ -73,7 +69,6 @@ class CacheEngineTest {
 
     @Test
     void updatingExistingEntryMakesItMostRecentlyUsed() {
-
         CacheEngine<String, Integer> cache =
                 new CacheEngine<>(2, new LruPolicy<>());
 
@@ -92,7 +87,6 @@ class CacheEngineTest {
 
     @Test
     void containsKeyDoesNotChangeLruOrder() {
-
         CacheEngine<String, Integer> cache =
                 new CacheEngine<>(2, new LruPolicy<>());
 
@@ -110,7 +104,6 @@ class CacheEngineTest {
 
     @Test
     void getTracksCacheHits() {
-
         CacheEngine<String, Integer> cache =
                 new CacheEngine<>(3, new FifoPolicy<>());
 
@@ -123,7 +116,6 @@ class CacheEngineTest {
 
     @Test
     void getTracksCacheMisses() {
-
         CacheEngine<String, Integer> cache =
                 new CacheEngine<>(3, new FifoPolicy<>());
 
@@ -135,7 +127,6 @@ class CacheEngineTest {
 
     @Test
     void calculatesHitRatioCorrectly() {
-
         CacheEngine<String, Integer> cache =
                 new CacheEngine<>(3, new FifoPolicy<>());
 
@@ -151,7 +142,6 @@ class CacheEngineTest {
 
     @Test
     void hitRatioIsZeroWhenNoRequestsHaveBeenMade() {
-
         CacheEngine<String, Integer> cache =
                 new CacheEngine<>(3, new FifoPolicy<>());
 
@@ -160,7 +150,6 @@ class CacheEngineTest {
 
     @Test
     void updatingExistingKeyDoesNotIncreaseCacheSize() {
-
         CacheEngine<String, Integer> cache =
                 new CacheEngine<>(2, new FifoPolicy<>());
 
@@ -173,7 +162,6 @@ class CacheEngineTest {
 
     @Test
     void evictionCountTracksActualEvictions() {
-
         CacheEngine<String, Integer> cache =
                 new CacheEngine<>(2, new FifoPolicy<>());
 
@@ -198,7 +186,6 @@ class CacheEngineTest {
 
     @Test
     void switchingFromFifoToLruPreservesCacheEntries() {
-
         CacheEngine<String, Integer> cache =
                 new CacheEngine<>(3, new FifoPolicy<>());
 
@@ -224,7 +211,6 @@ class CacheEngineTest {
 
     @Test
     void switchingFromLruToFifoPreservesInsertionOrder() {
-
         CacheEngine<String, Integer> cache =
                 new CacheEngine<>(3, new LruPolicy<>());
 
@@ -246,7 +232,6 @@ class CacheEngineTest {
 
     @Test
     void switchingPolicyPreservesPerformanceCounters() {
-
         CacheEngine<String, Integer> cache =
                 new CacheEngine<>(3, new FifoPolicy<>());
 
@@ -264,7 +249,6 @@ class CacheEngineTest {
 
     @Test
     void constructorResetsProvidedPolicyState() {
-
         FifoPolicy<String, Integer> policy = new FifoPolicy<>();
 
         CacheEntry<String, Integer> staleEntry =
@@ -286,7 +270,6 @@ class CacheEngineTest {
 
     @Test
     void failedPolicyRebuildKeepsCurrentPolicyActive() {
-
         CacheEngine<String, Integer> cache =
                 new CacheEngine<>(2, new FifoPolicy<>());
 
@@ -308,7 +291,6 @@ class CacheEngineTest {
 
     @Test
     void constructorRejectsInvalidCapacity() {
-
         assertThrows(
                 IllegalArgumentException.class,
                 () -> new CacheEngine<String, Integer>(
@@ -319,7 +301,6 @@ class CacheEngineTest {
 
     @Test
     void constructorRejectsNullPolicy() {
-
         assertThrows(
                 NullPointerException.class,
                 () -> new CacheEngine<String, Integer>(3, null)
@@ -328,7 +309,6 @@ class CacheEngineTest {
 
     @Test
     void putRejectsNullKeyAndValue() {
-
         CacheEngine<String, Integer> cache =
                 new CacheEngine<>(3, new FifoPolicy<>());
 
@@ -345,7 +325,6 @@ class CacheEngineTest {
 
     @Test
     void getRejectsNullKey() {
-
         CacheEngine<String, Integer> cache =
                 new CacheEngine<>(3, new FifoPolicy<>());
 
@@ -357,13 +336,185 @@ class CacheEngineTest {
 
     @Test
     void switchingPolicyRejectsNull() {
-
         CacheEngine<String, Integer> cache =
                 new CacheEngine<>(3, new FifoPolicy<>());
 
         assertThrows(
                 NullPointerException.class,
                 () -> cache.switchPolicy(null)
+        );
+    }
+
+    @Test
+    void getReturnsEmptyForMissingKey() {
+        CacheEngine<String, Integer> cache =
+                new CacheEngine<>(3, new FifoPolicy<>());
+
+        assertTrue(cache.get("A").isEmpty());
+    }
+
+    @Test
+    void fifoUpdatingExistingKeyPreservesInsertionOrder() {
+        CacheEngine<String, Integer> cache =
+                new CacheEngine<>(2, new FifoPolicy<>());
+
+        cache.put("A", 10);
+        cache.put("B", 20);
+
+        cache.put("A", 100);
+        cache.put("C", 30);
+
+        assertFalse(cache.containsKey("A"));
+        assertTrue(cache.containsKey("B"));
+        assertTrue(cache.containsKey("C"));
+    }
+
+    @Test
+    void fifoRepeatedUpdatesDoNotCreateDuplicateEntries() {
+        CacheEngine<String, Integer> cache =
+                new CacheEngine<>(2, new FifoPolicy<>());
+
+        cache.put("A", 10);
+        cache.put("B", 20);
+
+        cache.put("A", 100);
+
+        cache.put("C", 30);
+        cache.put("D", 40);
+        cache.put("E", 50);
+
+        assertFalse(cache.containsKey("A"));
+        assertFalse(cache.containsKey("B"));
+        assertFalse(cache.containsKey("C"));
+
+        assertTrue(cache.containsKey("D"));
+        assertTrue(cache.containsKey("E"));
+
+        assertEquals(2, cache.size());
+    }
+
+    @Test
+    void lruPutAndGetReturnsStoredValues() {
+        CacheEngine<String, Integer> cache =
+                new CacheEngine<>(3, new LruPolicy<>());
+
+        cache.put("A", 10);
+        cache.put("B", 20);
+
+        assertEquals(10, cache.get("A").orElseThrow());
+        assertEquals(20, cache.get("B").orElseThrow());
+    }
+
+    @Test
+    void lruRepeatedAccessMaintainsCorrectRecencyOrder() {
+        CacheEngine<String, Integer> cache =
+                new CacheEngine<>(3, new LruPolicy<>());
+
+        cache.put("A", 10);
+        cache.put("B", 20);
+        cache.put("C", 30);
+
+        cache.get("A");
+        cache.get("B");
+        cache.get("A");
+
+        cache.put("D", 40);
+
+        assertFalse(cache.containsKey("C"));
+        assertTrue(cache.containsKey("A"));
+        assertTrue(cache.containsKey("B"));
+        assertTrue(cache.containsKey("D"));
+    }
+
+    @Test
+    void lruAccessingMostRecentlyUsedEntryKeepsListValid() {
+        CacheEngine<String, Integer> cache =
+                new CacheEngine<>(3, new LruPolicy<>());
+
+        cache.put("A", 10);
+        cache.put("B", 20);
+        cache.put("C", 30);
+
+        cache.get("C");
+
+        cache.put("D", 40);
+
+        assertFalse(cache.containsKey("A"));
+        assertTrue(cache.containsKey("B"));
+        assertTrue(cache.containsKey("C"));
+        assertTrue(cache.containsKey("D"));
+    }
+
+    @Test
+    void lruMissingKeyAccessDoesNotChangeRecency() {
+        CacheEngine<String, Integer> cache =
+                new CacheEngine<>(2, new LruPolicy<>());
+
+        cache.put("A", 10);
+        cache.put("B", 20);
+
+        cache.get("X");
+
+        cache.put("C", 30);
+
+        assertFalse(cache.containsKey("A"));
+        assertTrue(cache.containsKey("B"));
+        assertTrue(cache.containsKey("C"));
+    }
+
+    @Test
+    void cacheNeverExceedsConfiguredCapacity() {
+        CacheEngine<String, Integer> cache =
+                new CacheEngine<>(2, new LruPolicy<>());
+
+        cache.put("A", 10);
+        cache.put("B", 20);
+        cache.put("C", 30);
+        cache.put("D", 40);
+
+        assertEquals(2, cache.size());
+        assertEquals(2, cache.capacity());
+    }
+
+    @Test
+    void capacityOneEvictsPreviousEntry() {
+        CacheEngine<String, Integer> fifoCache =
+                new CacheEngine<>(1, new FifoPolicy<>());
+
+        fifoCache.put("A", 10);
+        fifoCache.put("B", 20);
+
+        assertFalse(fifoCache.containsKey("A"));
+        assertTrue(fifoCache.containsKey("B"));
+
+        CacheEngine<String, Integer> lruCache =
+                new CacheEngine<>(1, new LruPolicy<>());
+
+        lruCache.put("A", 10);
+        lruCache.put("B", 20);
+
+        assertFalse(lruCache.containsKey("A"));
+        assertTrue(lruCache.containsKey("B"));
+    }
+
+    @Test
+    void constructorRejectsNegativeCapacity() {
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> new CacheEngine<String, Integer>(
+                        -1, new FifoPolicy<>()
+                )
+        );
+    }
+
+    @Test
+    void containsKeyRejectsNullKey() {
+        CacheEngine<String, Integer> cache =
+                new CacheEngine<>(3, new FifoPolicy<>());
+
+        assertThrows(
+                NullPointerException.class,
+                () -> cache.containsKey(null)
         );
     }
 
