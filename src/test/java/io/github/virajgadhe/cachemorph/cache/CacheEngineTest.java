@@ -518,6 +518,116 @@ class CacheEngineTest {
         );
     }
 
+    @Test
+void lfuPolicyEvictsLeastFrequentlyUsedEntry() {
+
+    CacheEngine<String, Integer> cache =
+            new CacheEngine<>(3, new LfuPolicy<>());
+
+    cache.put("A", 10);
+    cache.put("B", 20);
+    cache.put("C", 30);
+
+    cache.get("A");
+    cache.get("A");
+    cache.get("B");
+
+    cache.put("D", 40);
+
+    assertTrue(cache.containsKey("A"));
+    assertTrue(cache.containsKey("B"));
+    assertFalse(cache.containsKey("C"));
+    assertTrue(cache.containsKey("D"));
+}
+
+@Test
+void lfuPolicyUsesLruToBreakFrequencyTies() {
+
+    CacheEngine<String, Integer> cache =
+            new CacheEngine<>(3, new LfuPolicy<>());
+
+    cache.put("A", 10);
+    cache.put("B", 20);
+    cache.put("C", 30);
+
+    cache.get("A");
+    cache.get("B");
+    cache.get("C");
+
+    cache.put("D", 40);
+
+    assertFalse(cache.containsKey("A"));
+    assertTrue(cache.containsKey("B"));
+    assertTrue(cache.containsKey("C"));
+    assertTrue(cache.containsKey("D"));
+}
+
+@Test
+void updatingExistingKeyIncreasesLfuFrequency() {
+
+    CacheEngine<String, Integer> cache =
+            new CacheEngine<>(2, new LfuPolicy<>());
+
+    cache.put("A", 10);
+    cache.put("B", 20);
+
+    cache.put("A", 100);
+    cache.put("C", 30);
+
+    assertTrue(cache.containsKey("A"));
+    assertFalse(cache.containsKey("B"));
+    assertTrue(cache.containsKey("C"));
+
+    assertEquals(100, cache.get("A").orElseThrow());
+}
+
+@Test
+void switchingFromFifoToLfuPreservesAccessFrequency() {
+
+    CacheEngine<String, Integer> cache =
+            new CacheEngine<>(3, new FifoPolicy<>());
+
+    cache.put("A", 10);
+    cache.put("B", 20);
+    cache.put("C", 30);
+
+    cache.get("A");
+    cache.get("A");
+    cache.get("B");
+
+    cache.switchPolicy(new LfuPolicy<>());
+
+    cache.put("D", 40);
+
+    assertTrue(cache.containsKey("A"));
+    assertTrue(cache.containsKey("B"));
+    assertFalse(cache.containsKey("C"));
+    assertTrue(cache.containsKey("D"));
+}
+
+@Test
+void switchingFromLfuToFifoRestoresInsertionOrder() {
+
+    CacheEngine<String, Integer> cache =
+            new CacheEngine<>(3, new LfuPolicy<>());
+
+    cache.put("A", 10);
+    cache.put("B", 20);
+    cache.put("C", 30);
+
+    cache.get("A");
+    cache.get("A");
+
+    cache.switchPolicy(new FifoPolicy<>());
+
+    cache.put("D", 40);
+
+    assertFalse(cache.containsKey("A"));
+    assertTrue(cache.containsKey("B"));
+    assertTrue(cache.containsKey("C"));
+    assertTrue(cache.containsKey("D"));
+}
+
     private static final class FailingRebuildPolicy<K, V>
             implements ReplacementPolicy<K, V> {
 
