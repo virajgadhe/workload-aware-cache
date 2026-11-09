@@ -16,27 +16,23 @@ public final class CacheEntry<K, V> {
             V value,
             long insertionOrder,
             long lastAccessOrder,
-            long accessCount
-    ) {
+            long accessCount) {
         this.key = Objects.requireNonNull(key, "Key cannot be null");
         this.value = Objects.requireNonNull(value, "Value cannot be null");
 
         if (insertionOrder <= 0) {
             throw new IllegalArgumentException(
-                    "Insertion order must be positive"
-            );
+                    "Insertion order must be positive");
         }
 
         if (lastAccessOrder < insertionOrder) {
             throw new IllegalArgumentException(
-                    "Last access order cannot precede insertion order"
-            );
+                    "Last access order cannot precede insertion order");
         }
 
         if (accessCount <= 0) {
             throw new IllegalArgumentException(
-                    "Access count must be positive"
-            );
+                    "Access count must be positive");
         }
 
         this.insertionOrder = insertionOrder;
@@ -71,8 +67,7 @@ public final class CacheEntry<K, V> {
     void recordAccess(long accessOrder) {
         if (accessOrder <= lastAccessOrder) {
             throw new IllegalArgumentException(
-                    "Access order must be greater than the previous access order"
-            );
+                    "Access order must be greater than the previous access order");
         }
 
         this.lastAccessOrder = accessOrder;

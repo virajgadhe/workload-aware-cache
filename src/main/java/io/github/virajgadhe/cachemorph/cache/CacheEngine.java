@@ -12,22 +12,31 @@ public final class CacheEngine<K, V> {
     private final int capacity;
     private final Map<K, CacheEntry<K, V>> storage;
 
+    private final CacheEventListener<K> eventListener;
+
     private ReplacementPolicy<K, V> replacementPolicy;
 
     private long operationOrder;
+    private long eventSequence;
     private long hitCount;
     private long missCount;
     private long evictionCount;
 
     public CacheEngine(
             int capacity,
-            ReplacementPolicy<K, V> replacementPolicy
-    ) {
+            ReplacementPolicy<K, V> replacementPolicy) {
+        this(capacity, replacementPolicy, event -> {
+        });
+    }
+
+    public CacheEngine(
+            int capacity,
+            ReplacementPolicy<K, V> replacementPolicy,
+            CacheEventListener<K> eventListener) {
 
         if (capacity <= 0) {
             throw new IllegalArgumentException(
-                    "Cache capacity must be greater than zero"
-            );
+                    "Cache capacity must be greater than zero");
         }
 
         this.capacity = capacity;
@@ -35,8 +44,11 @@ public final class CacheEngine<K, V> {
 
         this.replacementPolicy = Objects.requireNonNull(
                 replacementPolicy,
-                "Replacement policy cannot be null"
-        );
+                "Replacement policy cannot be null");
+
+        this.eventListener = Objects.requireNonNull(
+                eventListener,
+                "Event listener cannot be null");
 
         // A new cache starts empty, so its policy must start empty too.
         this.replacementPolicy.rebuild(List.of());
@@ -56,6 +68,12 @@ public final class CacheEngine<K, V> {
             existingEntry.recordAccess(++operationOrder);
 
             replacementPolicy.onAccess(existingEntry);
+
+            publishEvent(
+                    CacheEvent.Operation.PUT,
+                    key,
+                    CacheEvent.Outcome.UPDATE);
+
             return;
         }
 
@@ -65,15 +83,13 @@ public final class CacheEngine<K, V> {
             CacheEntry<K, V> victim = replacementPolicy
                     .selectVictim()
                     .orElseThrow(() -> new IllegalStateException(
-                            "No eviction candidate available"
-                    ));
+                            "No eviction candidate available"));
 
             CacheEntry<K, V> storedEntry = storage.get(victim.getKey());
 
             if (storedEntry != victim) {
                 throw new IllegalStateException(
-                        "Replacement policy returned an invalid entry"
-                );
+                        "Replacement policy returned an invalid entry");
             }
 
             replacementPolicy.onRemove(victim);
@@ -90,11 +106,15 @@ public final class CacheEngine<K, V> {
                 value,
                 insertionOrder,
                 insertionOrder,
-                1
-        );
+                1);
 
         storage.put(key, newEntry);
         replacementPolicy.onInsert(newEntry);
+
+        publishEvent(
+                CacheEvent.Operation.PUT,
+                key,
+                CacheEvent.Outcome.INSERT);
     }
 
     public Optional<V> get(K key) {
@@ -104,7 +124,14 @@ public final class CacheEngine<K, V> {
         CacheEntry<K, V> entry = storage.get(key);
 
         if (entry == null) {
+
             missCount++;
+
+            publishEvent(
+                    CacheEvent.Operation.GET,
+                    key,
+                    CacheEvent.Outcome.MISS);
+
             return Optional.empty();
         }
 
@@ -112,6 +139,11 @@ public final class CacheEngine<K, V> {
 
         entry.recordAccess(++operationOrder);
         replacementPolicy.onAccess(entry);
+
+        publishEvent(
+                CacheEvent.Operation.GET,
+                key,
+                CacheEvent.Outcome.HIT);
 
         return Optional.of(entry.getValue());
     }
@@ -158,8 +190,7 @@ public final class CacheEngine<K, V> {
 
         Objects.requireNonNull(
                 newPolicy,
-                "Replacement policy cannot be null"
-        );
+                "Replacement policy cannot be null");
 
         // No work is required if the policy is already active.
         if (newPolicy == replacementPolicy) {
@@ -171,5 +202,19 @@ public final class CacheEngine<K, V> {
 
         // Activate the policy after successful reconstruction.
         this.replacementPolicy = newPolicy;
+    }
+
+    private void publishEvent(
+            CacheEvent.Operation operation,
+            K key,
+            CacheEvent.Outcome outcome) {
+
+        CacheEvent<K> event = new CacheEvent<>(
+                ++eventSequence,
+                operation,
+                key,
+                outcome);
+
+        eventListener.onEvent(event);
     }
 }

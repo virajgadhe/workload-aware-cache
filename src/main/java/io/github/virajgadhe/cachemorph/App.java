@@ -1,9 +1,8 @@
 package io.github.virajgadhe.cachemorph;
 
-
 // main entry point for the CacheMorph 
 // The cache engine, replacement policies, and adaptive controller will be implemented in subsequent stages.
- 
+
 public final class App {
 
     private App() {

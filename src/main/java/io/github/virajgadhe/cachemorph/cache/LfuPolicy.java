@@ -15,8 +15,7 @@ import java.util.TreeMap;
 
 public final class LfuPolicy<K, V> implements ReplacementPolicy<K, V> {
 
-    private final TreeMap<Long, LinkedHashSet<CacheEntry<K, V>>>
-            frequencyBuckets;
+    private final TreeMap<Long, LinkedHashSet<CacheEntry<K, V>>> frequencyBuckets;
 
     private final Map<K, Long> frequencies;
 
@@ -33,8 +32,7 @@ public final class LfuPolicy<K, V> implements ReplacementPolicy<K, V> {
 
         if (frequencies.containsKey(entry.getKey())) {
             throw new IllegalArgumentException(
-                    "Entry already exists in LFU policy"
-            );
+                    "Entry already exists in LFU policy");
         }
 
         long frequency = entry.getAccessCount();
@@ -42,8 +40,7 @@ public final class LfuPolicy<K, V> implements ReplacementPolicy<K, V> {
         frequencyBuckets
                 .computeIfAbsent(
                         frequency,
-                        key -> new LinkedHashSet<>()
-                )
+                        key -> new LinkedHashSet<>())
                 .add(entry);
 
         frequencies.put(entry.getKey(), frequency);
@@ -58,25 +55,21 @@ public final class LfuPolicy<K, V> implements ReplacementPolicy<K, V> {
 
         if (previousFrequency == null) {
             throw new IllegalStateException(
-                    "Entry is not registered in LFU policy"
-            );
+                    "Entry is not registered in LFU policy");
         }
 
         long currentFrequency = entry.getAccessCount();
 
         if (currentFrequency <= previousFrequency) {
             throw new IllegalStateException(
-                    "Entry frequency has not increased"
-            );
+                    "Entry frequency has not increased");
         }
 
-        LinkedHashSet<CacheEntry<K, V>> previousBucket =
-                frequencyBuckets.get(previousFrequency);
+        LinkedHashSet<CacheEntry<K, V>> previousBucket = frequencyBuckets.get(previousFrequency);
 
         if (previousBucket == null || !previousBucket.remove(entry)) {
             throw new IllegalStateException(
-                    "Entry is not registered in its frequency bucket"
-            );
+                    "Entry is not registered in its frequency bucket");
         }
 
         if (previousBucket.isEmpty()) {
@@ -87,8 +80,7 @@ public final class LfuPolicy<K, V> implements ReplacementPolicy<K, V> {
         frequencyBuckets
                 .computeIfAbsent(
                         currentFrequency,
-                        key -> new LinkedHashSet<>()
-                )
+                        key -> new LinkedHashSet<>())
                 .add(entry);
 
         frequencies.put(entry.getKey(), currentFrequency);
@@ -103,17 +95,14 @@ public final class LfuPolicy<K, V> implements ReplacementPolicy<K, V> {
 
         if (frequency == null) {
             throw new IllegalStateException(
-                    "Entry is not registered in LFU policy"
-            );
+                    "Entry is not registered in LFU policy");
         }
 
-        LinkedHashSet<CacheEntry<K, V>> bucket =
-                frequencyBuckets.get(frequency);
+        LinkedHashSet<CacheEntry<K, V>> bucket = frequencyBuckets.get(frequency);
 
         if (bucket == null || !bucket.remove(entry)) {
             throw new IllegalStateException(
-                    "Entry is not registered in its frequency bucket"
-            );
+                    "Entry is not registered in its frequency bucket");
         }
 
         if (bucket.isEmpty()) {
@@ -131,14 +120,12 @@ public final class LfuPolicy<K, V> implements ReplacementPolicy<K, V> {
         }
 
         // The first bucket contains the lowest frequency.
-        LinkedHashSet<CacheEntry<K, V>> leastFrequentBucket =
-                frequencyBuckets.firstEntry().getValue();
+        LinkedHashSet<CacheEntry<K, V>> leastFrequentBucket = frequencyBuckets.firstEntry().getValue();
 
         // The first entry is the least recently used
         // among entries with the same frequency.
         return Optional.of(
-                leastFrequentBucket.iterator().next()
-        );
+                leastFrequentBucket.iterator().next());
     }
 
     @Override
@@ -146,8 +133,7 @@ public final class LfuPolicy<K, V> implements ReplacementPolicy<K, V> {
 
         Objects.requireNonNull(entries, "Entries cannot be null");
 
-        List<CacheEntry<K, V>> orderedEntries =
-                new ArrayList<>(entries);
+        List<CacheEntry<K, V>> orderedEntries = new ArrayList<>(entries);
 
         Set<K> keys = new HashSet<>();
 
@@ -158,20 +144,15 @@ public final class LfuPolicy<K, V> implements ReplacementPolicy<K, V> {
 
             if (!keys.add(entry.getKey())) {
                 throw new IllegalArgumentException(
-                        "Duplicate cache entry key"
-                );
+                        "Duplicate cache entry key");
             }
         }
 
         // Restore LRU order within each frequency bucket.
         orderedEntries.sort(
                 Comparator.comparingLong(
-                        (CacheEntry<K, V> entry) ->
-                                entry.getLastAccessOrder()
-                ).thenComparingLong(
-                        entry -> entry.getInsertionOrder()
-                )
-        );
+                        (CacheEntry<K, V> entry) -> entry.getLastAccessOrder()).thenComparingLong(
+                                entry -> entry.getInsertionOrder()));
 
         frequencyBuckets.clear();
         frequencies.clear();
@@ -184,8 +165,7 @@ public final class LfuPolicy<K, V> implements ReplacementPolicy<K, V> {
             frequencyBuckets
                     .computeIfAbsent(
                             frequency,
-                            key -> new LinkedHashSet<>()
-                    )
+                            key -> new LinkedHashSet<>())
                     .add(entry);
 
             frequencies.put(entry.getKey(), frequency);

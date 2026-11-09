@@ -21,7 +21,7 @@ class AppTest {
 
             System.setOut(capture);
 
-            App.main(new String[]{});
+            App.main(new String[] {});
 
         } finally {
             System.setOut(originalOut);
@@ -31,7 +31,6 @@ class AppTest {
 
         assertTrue(
                 consoleOutput.contains("CacheMorph"),
-                "Application should display its name during startup"
-        );
+                "Application should display its name during startup");
     }
 }

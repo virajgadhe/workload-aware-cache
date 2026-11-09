@@ -21,14 +21,11 @@ class LfuPolicyTest {
 
         LfuPolicy<String, Integer> policy = new LfuPolicy<>();
 
-        CacheEntry<String, Integer> a =
-                createEntry("A", 10, 1, 5, 3);
+        CacheEntry<String, Integer> a = createEntry("A", 10, 1, 5, 3);
 
-        CacheEntry<String, Integer> b =
-                createEntry("B", 20, 2, 6, 1);
+        CacheEntry<String, Integer> b = createEntry("B", 20, 2, 6, 1);
 
-        CacheEntry<String, Integer> c =
-                createEntry("C", 30, 3, 7, 2);
+        CacheEntry<String, Integer> c = createEntry("C", 30, 3, 7, 2);
 
         policy.onInsert(a);
         policy.onInsert(b);
@@ -42,11 +39,9 @@ class LfuPolicyTest {
 
         LfuPolicy<String, Integer> policy = new LfuPolicy<>();
 
-        CacheEntry<String, Integer> a =
-                createEntry("A", 10, 1, 3, 2);
+        CacheEntry<String, Integer> a = createEntry("A", 10, 1, 3, 2);
 
-        CacheEntry<String, Integer> b =
-                createEntry("B", 20, 2, 4, 2);
+        CacheEntry<String, Integer> b = createEntry("B", 20, 2, 4, 2);
 
         policy.rebuild(List.of(b, a));
 
@@ -58,11 +53,9 @@ class LfuPolicyTest {
 
         LfuPolicy<String, Integer> policy = new LfuPolicy<>();
 
-        CacheEntry<String, Integer> a =
-                createEntry("A", 10, 1, 1, 1);
+        CacheEntry<String, Integer> a = createEntry("A", 10, 1, 1, 1);
 
-        CacheEntry<String, Integer> b =
-                createEntry("B", 20, 2, 2, 1);
+        CacheEntry<String, Integer> b = createEntry("B", 20, 2, 2, 1);
 
         policy.onInsert(a);
         policy.onInsert(b);
@@ -79,11 +72,9 @@ class LfuPolicyTest {
 
         LfuPolicy<String, Integer> policy = new LfuPolicy<>();
 
-        CacheEntry<String, Integer> a =
-                createEntry("A", 10, 1, 1, 1);
+        CacheEntry<String, Integer> a = createEntry("A", 10, 1, 1, 1);
 
-        CacheEntry<String, Integer> b =
-                createEntry("B", 20, 2, 2, 1);
+        CacheEntry<String, Integer> b = createEntry("B", 20, 2, 2, 1);
 
         policy.onInsert(a);
         policy.onInsert(b);
@@ -106,11 +97,9 @@ class LfuPolicyTest {
 
         LfuPolicy<String, Integer> policy = new LfuPolicy<>();
 
-        CacheEntry<String, Integer> a =
-                createEntry("A", 10, 1, 1, 1);
+        CacheEntry<String, Integer> a = createEntry("A", 10, 1, 1, 1);
 
-        CacheEntry<String, Integer> b =
-                createEntry("B", 20, 2, 2, 1);
+        CacheEntry<String, Integer> b = createEntry("B", 20, 2, 2, 1);
 
         policy.onInsert(a);
         policy.onInsert(b);
@@ -131,11 +120,9 @@ class LfuPolicyTest {
 
         LfuPolicy<String, Integer> policy = new LfuPolicy<>();
 
-        CacheEntry<String, Integer> a =
-                createEntry("A", 10, 1, 1, 1);
+        CacheEntry<String, Integer> a = createEntry("A", 10, 1, 1, 1);
 
-        CacheEntry<String, Integer> b =
-                createEntry("B", 20, 2, 2, 2);
+        CacheEntry<String, Integer> b = createEntry("B", 20, 2, 2, 2);
 
         policy.onInsert(a);
         policy.onInsert(b);
@@ -150,11 +137,9 @@ class LfuPolicyTest {
 
         LfuPolicy<String, Integer> policy = new LfuPolicy<>();
 
-        CacheEntry<String, Integer> a =
-                createEntry("A", 10, 1, 1, 1);
+        CacheEntry<String, Integer> a = createEntry("A", 10, 1, 1, 1);
 
-        CacheEntry<String, Integer> b =
-                createEntry("B", 20, 2, 2, 2);
+        CacheEntry<String, Integer> b = createEntry("B", 20, 2, 2, 2);
 
         policy.onInsert(a);
         policy.onInsert(b);
@@ -173,18 +158,15 @@ class LfuPolicyTest {
 
         LfuPolicy<String, Integer> policy = new LfuPolicy<>();
 
-        CacheEntry<String, Integer> first =
-                createEntry("A", 10, 1, 1, 1);
+        CacheEntry<String, Integer> first = createEntry("A", 10, 1, 1, 1);
 
-        CacheEntry<String, Integer> second =
-                createEntry("A", 20, 2, 2, 1);
+        CacheEntry<String, Integer> second = createEntry("A", 20, 2, 2, 1);
 
         policy.onInsert(first);
 
         assertThrows(
                 IllegalArgumentException.class,
-                () -> policy.onInsert(second)
-        );
+                () -> policy.onInsert(second));
 
         assertSame(first, policy.selectVictim().orElseThrow());
     }
@@ -194,13 +176,11 @@ class LfuPolicyTest {
 
         LfuPolicy<String, Integer> policy = new LfuPolicy<>();
 
-        CacheEntry<String, Integer> unknown =
-                createEntry("A", 10, 1, 1, 1);
+        CacheEntry<String, Integer> unknown = createEntry("A", 10, 1, 1, 1);
 
         assertThrows(
                 IllegalStateException.class,
-                () -> policy.onAccess(unknown)
-        );
+                () -> policy.onAccess(unknown));
     }
 
     @Test
@@ -208,15 +188,13 @@ class LfuPolicyTest {
 
         LfuPolicy<String, Integer> policy = new LfuPolicy<>();
 
-        CacheEntry<String, Integer> a =
-                createEntry("A", 10, 1, 1, 1);
+        CacheEntry<String, Integer> a = createEntry("A", 10, 1, 1, 1);
 
         policy.onInsert(a);
 
         assertThrows(
                 IllegalStateException.class,
-                () -> policy.onAccess(a)
-        );
+                () -> policy.onAccess(a));
     }
 
     @Test
@@ -224,18 +202,15 @@ class LfuPolicyTest {
 
         LfuPolicy<String, Integer> policy = new LfuPolicy<>();
 
-        CacheEntry<String, Integer> registered =
-                createEntry("A", 10, 1, 1, 1);
+        CacheEntry<String, Integer> registered = createEntry("A", 10, 1, 1, 1);
 
-        CacheEntry<String, Integer> different =
-                createEntry("A", 20, 2, 2, 2);
+        CacheEntry<String, Integer> different = createEntry("A", 20, 2, 2, 2);
 
         policy.onInsert(registered);
 
         assertThrows(
                 IllegalStateException.class,
-                () -> policy.onAccess(different)
-        );
+                () -> policy.onAccess(different));
     }
 
     @Test
@@ -243,13 +218,11 @@ class LfuPolicyTest {
 
         LfuPolicy<String, Integer> policy = new LfuPolicy<>();
 
-        CacheEntry<String, Integer> unknown =
-                createEntry("A", 10, 1, 1, 1);
+        CacheEntry<String, Integer> unknown = createEntry("A", 10, 1, 1, 1);
 
         assertThrows(
                 IllegalStateException.class,
-                () -> policy.onRemove(unknown)
-        );
+                () -> policy.onRemove(unknown));
     }
 
     @Test
@@ -257,14 +230,11 @@ class LfuPolicyTest {
 
         LfuPolicy<String, Integer> policy = new LfuPolicy<>();
 
-        CacheEntry<String, Integer> a =
-                createEntry("A", 10, 1, 5, 2);
+        CacheEntry<String, Integer> a = createEntry("A", 10, 1, 5, 2);
 
-        CacheEntry<String, Integer> b =
-                createEntry("B", 20, 2, 8, 2);
+        CacheEntry<String, Integer> b = createEntry("B", 20, 2, 8, 2);
 
-        CacheEntry<String, Integer> c =
-                createEntry("C", 30, 3, 3, 1);
+        CacheEntry<String, Integer> c = createEntry("C", 30, 3, 3, 1);
 
         policy.rebuild(List.of(b, c, a));
 
@@ -292,21 +262,17 @@ class LfuPolicyTest {
 
         LfuPolicy<String, Integer> policy = new LfuPolicy<>();
 
-        CacheEntry<String, Integer> existing =
-                createEntry("A", 10, 1, 1, 1);
+        CacheEntry<String, Integer> existing = createEntry("A", 10, 1, 1, 1);
 
-        CacheEntry<String, Integer> first =
-                createEntry("B", 20, 2, 2, 1);
+        CacheEntry<String, Integer> first = createEntry("B", 20, 2, 2, 1);
 
-        CacheEntry<String, Integer> duplicate =
-                createEntry("B", 30, 3, 3, 2);
+        CacheEntry<String, Integer> duplicate = createEntry("B", 30, 3, 3, 2);
 
         policy.onInsert(existing);
 
         assertThrows(
                 IllegalArgumentException.class,
-                () -> policy.rebuild(List.of(first, duplicate))
-        );
+                () -> policy.rebuild(List.of(first, duplicate)));
 
         assertSame(existing, policy.selectVictim().orElseThrow());
     }
@@ -318,23 +284,19 @@ class LfuPolicyTest {
 
         assertThrows(
                 NullPointerException.class,
-                () -> policy.onInsert(null)
-        );
+                () -> policy.onInsert(null));
 
         assertThrows(
                 NullPointerException.class,
-                () -> policy.onAccess(null)
-        );
+                () -> policy.onAccess(null));
 
         assertThrows(
                 NullPointerException.class,
-                () -> policy.onRemove(null)
-        );
+                () -> policy.onRemove(null));
 
         assertThrows(
                 NullPointerException.class,
-                () -> policy.rebuild(null)
-        );
+                () -> policy.rebuild(null));
     }
 
     private CacheEntry<String, Integer> createEntry(
@@ -342,14 +304,12 @@ class LfuPolicyTest {
             Integer value,
             long insertionOrder,
             long lastAccessOrder,
-            long accessCount
-    ) {
+            long accessCount) {
         return new CacheEntry<>(
                 key,
                 value,
                 insertionOrder,
                 lastAccessOrder,
-                accessCount
-        );
+                accessCount);
     }
 }

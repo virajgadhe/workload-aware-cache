@@ -133,8 +133,7 @@ class LruPolicyTest {
 
         assertThrows(
                 IllegalArgumentException.class,
-                () -> policy.onInsert(second)
-        );
+                () -> policy.onInsert(second));
 
         assertSame(first, policy.selectVictim().orElseThrow());
     }
@@ -151,8 +150,7 @@ class LruPolicyTest {
 
         assertThrows(
                 IllegalStateException.class,
-                () -> policy.onAccess(unknown)
-        );
+                () -> policy.onAccess(unknown));
 
         assertSame(registered, policy.selectVictim().orElseThrow());
     }
@@ -169,8 +167,7 @@ class LruPolicyTest {
 
         assertThrows(
                 IllegalStateException.class,
-                () -> policy.onAccess(different)
-        );
+                () -> policy.onAccess(different));
     }
 
     @Test
@@ -185,8 +182,7 @@ class LruPolicyTest {
 
         assertThrows(
                 IllegalStateException.class,
-                () -> policy.onRemove(unknown)
-        );
+                () -> policy.onRemove(unknown));
 
         assertSame(registered, policy.selectVictim().orElseThrow());
     }
@@ -196,14 +192,11 @@ class LruPolicyTest {
 
         LruPolicy<String, Integer> policy = new LruPolicy<>();
 
-        CacheEntry<String, Integer> a =
-                createEntry("A", 10, 1, 5);
+        CacheEntry<String, Integer> a = createEntry("A", 10, 1, 5);
 
-        CacheEntry<String, Integer> b =
-                createEntry("B", 20, 2, 3);
+        CacheEntry<String, Integer> b = createEntry("B", 20, 2, 3);
 
-        CacheEntry<String, Integer> c =
-                createEntry("C", 30, 3, 8);
+        CacheEntry<String, Integer> c = createEntry("C", 30, 3, 8);
 
         policy.rebuild(List.of(c, a, b));
 
@@ -215,11 +208,9 @@ class LruPolicyTest {
 
         LruPolicy<String, Integer> policy = new LruPolicy<>();
 
-        CacheEntry<String, Integer> a =
-                createEntry("A", 10, 1, 5);
+        CacheEntry<String, Integer> a = createEntry("A", 10, 1, 5);
 
-        CacheEntry<String, Integer> b =
-                createEntry("B", 20, 2, 5);
+        CacheEntry<String, Integer> b = createEntry("B", 20, 2, 5);
 
         policy.rebuild(List.of(b, a));
 
@@ -243,21 +234,17 @@ class LruPolicyTest {
 
         LruPolicy<String, Integer> policy = new LruPolicy<>();
 
-        CacheEntry<String, Integer> existing =
-                createEntry("A", 10, 1);
+        CacheEntry<String, Integer> existing = createEntry("A", 10, 1);
 
-        CacheEntry<String, Integer> first =
-                createEntry("B", 20, 2);
+        CacheEntry<String, Integer> first = createEntry("B", 20, 2);
 
-        CacheEntry<String, Integer> duplicate =
-                createEntry("B", 30, 3);
+        CacheEntry<String, Integer> duplicate = createEntry("B", 30, 3);
 
         policy.onInsert(existing);
 
         assertThrows(
                 IllegalArgumentException.class,
-                () -> policy.rebuild(List.of(first, duplicate))
-        );
+                () -> policy.rebuild(List.of(first, duplicate)));
 
         assertSame(existing, policy.selectVictim().orElseThrow());
     }
@@ -269,30 +256,25 @@ class LruPolicyTest {
 
         assertThrows(
                 NullPointerException.class,
-                () -> policy.onInsert(null)
-        );
+                () -> policy.onInsert(null));
 
         assertThrows(
                 NullPointerException.class,
-                () -> policy.onAccess(null)
-        );
+                () -> policy.onAccess(null));
 
         assertThrows(
                 NullPointerException.class,
-                () -> policy.onRemove(null)
-        );
+                () -> policy.onRemove(null));
 
         assertThrows(
                 NullPointerException.class,
-                () -> policy.rebuild(null)
-        );
+                () -> policy.rebuild(null));
     }
 
     private CacheEntry<String, Integer> createEntry(
             String key,
             Integer value,
-            long insertionOrder
-    ) {
+            long insertionOrder) {
         return createEntry(key, value, insertionOrder, insertionOrder);
     }
 
@@ -300,14 +282,12 @@ class LruPolicyTest {
             String key,
             Integer value,
             long insertionOrder,
-            long lastAccessOrder
-    ) {
+            long lastAccessOrder) {
         return new CacheEntry<>(
                 key,
                 value,
                 insertionOrder,
                 lastAccessOrder,
-                1
-        );
+                1);
     }
 }
