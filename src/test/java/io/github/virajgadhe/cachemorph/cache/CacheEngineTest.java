@@ -265,6 +265,10 @@ class CacheEngineTest {
                 IllegalStateException.class,
                 () -> cache.switchPolicy(new FailingRebuildPolicy<>()));
 
+        assertEquals(
+                ReplacementPolicyType.FIFO,
+                cache.getActivePolicyType());
+
         // The original FIFO policy should still be active.
         cache.put("C", 30);
 
@@ -707,6 +711,50 @@ class CacheEngineTest {
                         null));
     }
 
+    @Test
+    void reportsInitiallyActiveReplacementPolicy() {
+
+        CacheEngine<String, Integer> fifoCache = new CacheEngine<>(3, new FifoPolicy<>());
+
+        CacheEngine<String, Integer> lruCache = new CacheEngine<>(3, new LruPolicy<>());
+
+        CacheEngine<String, Integer> lfuCache = new CacheEngine<>(3, new LfuPolicy<>());
+
+        assertEquals(
+                ReplacementPolicyType.FIFO,
+                fifoCache.getActivePolicyType());
+
+        assertEquals(
+                ReplacementPolicyType.LRU,
+                lruCache.getActivePolicyType());
+
+        assertEquals(
+                ReplacementPolicyType.LFU,
+                lfuCache.getActivePolicyType());
+    }
+
+    @Test
+    void reportsActivePolicyAfterSuccessfulSwitches() {
+
+        CacheEngine<String, Integer> cache = new CacheEngine<>(3, new FifoPolicy<>());
+
+        assertEquals(
+                ReplacementPolicyType.FIFO,
+                cache.getActivePolicyType());
+
+        cache.switchPolicy(new LruPolicy<>());
+
+        assertEquals(
+                ReplacementPolicyType.LRU,
+                cache.getActivePolicyType());
+
+        cache.switchPolicy(new LfuPolicy<>());
+
+        assertEquals(
+                ReplacementPolicyType.LFU,
+                cache.getActivePolicyType());
+    }
+
     private static final class FailingRebuildPolicy<K, V>
             implements ReplacementPolicy<K, V> {
 
@@ -730,6 +778,11 @@ class CacheEngineTest {
         @Override
         public void rebuild(Collection<CacheEntry<K, V>> entries) {
             throw new IllegalStateException("Simulated rebuild failure");
+        }
+
+        @Override
+        public ReplacementPolicyType getType() {
+            return ReplacementPolicyType.FIFO;
         }
     }
 }

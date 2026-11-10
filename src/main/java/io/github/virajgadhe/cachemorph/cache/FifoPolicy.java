@@ -21,6 +21,11 @@ public final class FifoPolicy<K, V> implements ReplacementPolicy<K, V> {
     }
 
     @Override
+    public ReplacementPolicyType getType() {
+        return ReplacementPolicyType.FIFO;
+    }
+
+    @Override
     public void onInsert(CacheEntry<K, V> entry) {
 
         Objects.requireNonNull(entry, "Entry cannot be null");
@@ -62,7 +67,6 @@ public final class FifoPolicy<K, V> implements ReplacementPolicy<K, V> {
 
     @Override
     public Optional<CacheEntry<K, V>> selectVictim() {
-
         return Optional.ofNullable(insertionOrder.peekFirst());
     }
 

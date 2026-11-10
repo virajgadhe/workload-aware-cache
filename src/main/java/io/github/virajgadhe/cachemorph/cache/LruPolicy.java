@@ -44,6 +44,11 @@ public final class LruPolicy<K, V> implements ReplacementPolicy<K, V> {
     }
 
     @Override
+    public ReplacementPolicyType getType() {
+        return ReplacementPolicyType.LRU;
+    }
+
+    @Override
     public void onInsert(CacheEntry<K, V> entry) {
 
         Objects.requireNonNull(entry, "Entry cannot be null");
