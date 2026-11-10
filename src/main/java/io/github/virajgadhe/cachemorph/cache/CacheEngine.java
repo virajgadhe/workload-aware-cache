@@ -1,5 +1,7 @@
 package io.github.virajgadhe.cachemorph.cache;
 
+import io.github.virajgadhe.cachemorph.performance.PerformanceMetricsListener;
+
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -13,6 +15,7 @@ public final class CacheEngine<K, V> {
     private final Map<K, CacheEntry<K, V>> storage;
 
     private final CacheEventListener<K> eventListener;
+    private final PerformanceMetricsListener performanceMetricsListener;
 
     private ReplacementPolicy<K, V> replacementPolicy;
 
@@ -25,14 +28,32 @@ public final class CacheEngine<K, V> {
     public CacheEngine(
             int capacity,
             ReplacementPolicy<K, V> replacementPolicy) {
-        this(capacity, replacementPolicy, event -> {
-        });
+
+        this(
+                capacity,
+                replacementPolicy,
+                event -> {
+                },
+                PerformanceMetricsListener.NO_OP);
     }
 
     public CacheEngine(
             int capacity,
             ReplacementPolicy<K, V> replacementPolicy,
             CacheEventListener<K> eventListener) {
+
+        this(
+                capacity,
+                replacementPolicy,
+                eventListener,
+                PerformanceMetricsListener.NO_OP);
+    }
+
+    public CacheEngine(
+            int capacity,
+            ReplacementPolicy<K, V> replacementPolicy,
+            CacheEventListener<K> eventListener,
+            PerformanceMetricsListener performanceMetricsListener) {
 
         if (capacity <= 0) {
             throw new IllegalArgumentException(
@@ -50,6 +71,10 @@ public final class CacheEngine<K, V> {
                 eventListener,
                 "Event listener cannot be null");
 
+        this.performanceMetricsListener = Objects.requireNonNull(
+                performanceMetricsListener,
+                "Performance metrics listener cannot be null");
+
         // A new cache starts empty, so its policy must start empty too.
         this.replacementPolicy.rebuild(List.of());
     }
@@ -63,6 +88,8 @@ public final class CacheEngine<K, V> {
         Objects.requireNonNull(key, "Key cannot be null");
         Objects.requireNonNull(value, "Value cannot be null");
 
+        long startNanos = System.nanoTime();
+
         CacheEntry<K, V> existingEntry = storage.get(key);
 
         // Update an existing entry.
@@ -73,10 +100,12 @@ public final class CacheEngine<K, V> {
 
             replacementPolicy.onAccess(existingEntry);
 
-            publishEvent(
+            CacheEvent<K> event = publishEvent(
                     CacheEvent.Operation.PUT,
                     key,
                     CacheEvent.Outcome.UPDATE);
+
+            publishPerformanceMetrics(event, startNanos);
 
             return;
         }
@@ -115,15 +144,19 @@ public final class CacheEngine<K, V> {
         storage.put(key, newEntry);
         replacementPolicy.onInsert(newEntry);
 
-        publishEvent(
+        CacheEvent<K> event = publishEvent(
                 CacheEvent.Operation.PUT,
                 key,
                 CacheEvent.Outcome.INSERT);
+
+        publishPerformanceMetrics(event, startNanos);
     }
 
     public Optional<V> get(K key) {
 
         Objects.requireNonNull(key, "Key cannot be null");
+
+        long startNanos = System.nanoTime();
 
         CacheEntry<K, V> entry = storage.get(key);
 
@@ -131,10 +164,12 @@ public final class CacheEngine<K, V> {
 
             missCount++;
 
-            publishEvent(
+            CacheEvent<K> event = publishEvent(
                     CacheEvent.Operation.GET,
                     key,
                     CacheEvent.Outcome.MISS);
+
+            publishPerformanceMetrics(event, startNanos);
 
             return Optional.empty();
         }
@@ -144,10 +179,12 @@ public final class CacheEngine<K, V> {
         entry.recordAccess(++operationOrder);
         replacementPolicy.onAccess(entry);
 
-        publishEvent(
+        CacheEvent<K> event = publishEvent(
                 CacheEvent.Operation.GET,
                 key,
                 CacheEvent.Outcome.HIT);
+
+        publishPerformanceMetrics(event, startNanos);
 
         return Optional.of(entry.getValue());
     }
@@ -201,14 +238,51 @@ public final class CacheEngine<K, V> {
             return;
         }
 
-        // Give the new policy a snapshot of existing cache entries.
-        newPolicy.rebuild(new ArrayList<>(storage.values()));
+        ReplacementPolicyType previousPolicyType =
+                replacementPolicy.getType();
+
+        ReplacementPolicyType newPolicyType = newPolicy.getType();
+
+        long startNanos = System.nanoTime();
+
+        try {
+
+            // Give the new policy a snapshot of existing cache entries.
+            newPolicy.rebuild(new ArrayList<>(storage.values()));
+
+        } catch (RuntimeException exception) {
+
+            long durationNanos = System.nanoTime() - startNanos;
+
+            try {
+                performanceMetricsListener.onPolicySwitchFailed(
+                        previousPolicyType,
+                        newPolicyType,
+                        durationNanos);
+
+            } catch (RuntimeException | Error metricsException) {
+
+                // Preserve the original policy-switch failure.
+                if (metricsException != exception) {
+                    exception.addSuppressed(metricsException);
+                }
+            }
+
+            throw exception;
+        }
 
         // Activate the policy after successful reconstruction.
         this.replacementPolicy = newPolicy;
+
+        long durationNanos = System.nanoTime() - startNanos;
+
+        performanceMetricsListener.onPolicySwitchCompleted(
+                previousPolicyType,
+                newPolicyType,
+                durationNanos);
     }
 
-    private void publishEvent(
+    private CacheEvent<K> publishEvent(
             CacheEvent.Operation operation,
             K key,
             CacheEvent.Outcome outcome) {
@@ -220,5 +294,19 @@ public final class CacheEngine<K, V> {
                 outcome);
 
         eventListener.onEvent(event);
+
+        return event;
+    }
+
+    private void publishPerformanceMetrics(
+            CacheEvent<K> event,
+            long startNanos) {
+
+        long durationNanos = System.nanoTime() - startNanos;
+
+        performanceMetricsListener.onRequestCompleted(
+                event,
+                durationNanos,
+                evictionCount);
     }
 }

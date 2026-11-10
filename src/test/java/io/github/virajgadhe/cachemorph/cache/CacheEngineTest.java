@@ -10,6 +10,9 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.util.ArrayList;
 import java.util.List;
 
+import io.github.virajgadhe.cachemorph.performance.PerformanceAnalyzer;
+import io.github.virajgadhe.cachemorph.performance.PerformanceReport;
+
 class CacheEngineTest {
 
     @Test
@@ -753,6 +756,161 @@ class CacheEngineTest {
         assertEquals(
                 ReplacementPolicyType.LFU,
                 cache.getActivePolicyType());
+    }
+
+    @Test
+    void performanceAnalyzerTracksGetAndPutRequests() {
+
+        PerformanceAnalyzer analyzer = new PerformanceAnalyzer();
+        List<CacheEvent<String>> events = new ArrayList<>();
+
+        CacheEngine<String, Integer> cache = new CacheEngine<>(
+                2,
+                new FifoPolicy<>(),
+                events::add,
+                analyzer);
+
+        cache.put("A", 10);
+        cache.put("B", 20);
+
+        assertEquals(10, cache.get("A").orElseThrow());
+        assertTrue(cache.get("C").isEmpty());
+
+        cache.put("C", 30);
+
+        PerformanceReport report = analyzer.getCurrentReport();
+
+        assertEquals(5, report.getRequestCount());
+        assertEquals(1, report.getHitCount());
+        assertEquals(1, report.getMissCount());
+        assertEquals(1, report.getEvictionCount());
+
+        assertEquals(5, events.size());
+
+        assertTrue(report.getTotalRequestProcessingNanos() >= 0);
+        assertTrue(report.getMinimumRequestProcessingNanos() >= 0);
+        assertTrue(
+                report.getMaximumRequestProcessingNanos() >= report.getMinimumRequestProcessingNanos());
+    }
+
+    @Test
+    void containsKeyDoesNotContributeToPerformanceMetrics() {
+
+        PerformanceAnalyzer analyzer = new PerformanceAnalyzer();
+
+        CacheEngine<String, Integer> cache = new CacheEngine<>(
+                3,
+                new FifoPolicy<>(),
+                event -> {
+                },
+                analyzer);
+
+        cache.put("A", 10);
+
+        cache.containsKey("A");
+        cache.containsKey("B");
+
+        PerformanceReport report = analyzer.getCurrentReport();
+
+        assertEquals(1, report.getRequestCount());
+        assertEquals(0, report.getHitCount());
+        assertEquals(0, report.getMissCount());
+    }
+
+    @Test
+    void successfulPolicySwitchRecordsPerformanceMetrics() {
+
+        PerformanceAnalyzer analyzer = new PerformanceAnalyzer();
+
+        CacheEngine<String, Integer> cache = new CacheEngine<>(
+                3,
+                new FifoPolicy<>(),
+                event -> {
+                },
+                analyzer);
+
+        cache.put("A", 10);
+
+        cache.switchPolicy(new LruPolicy<>());
+
+        PerformanceReport report = analyzer.getCurrentReport();
+
+        assertEquals(1, report.getSuccessfulSwitchCount());
+        assertEquals(0, report.getFailedSwitchCount());
+
+        assertTrue(
+                report.getTotalSuccessfulSwitchingOverheadNanos() >= 0);
+
+        assertEquals(
+                ReplacementPolicyType.LRU,
+                cache.getActivePolicyType());
+    }
+
+    @Test
+    void failedPolicySwitchRecordsFailureMetrics() {
+
+        PerformanceAnalyzer analyzer = new PerformanceAnalyzer();
+
+        CacheEngine<String, Integer> cache = new CacheEngine<>(
+                3,
+                new FifoPolicy<>(),
+                event -> {
+                },
+                analyzer);
+
+        cache.put("A", 10);
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> cache.switchPolicy(new FailingRebuildPolicy<>()));
+
+        PerformanceReport report = analyzer.getCurrentReport();
+
+        assertEquals(0, report.getSuccessfulSwitchCount());
+        assertEquals(1, report.getFailedSwitchCount());
+
+        assertTrue(
+                report.getTotalFailedSwitchingOverheadNanos() >= 0);
+
+        assertEquals(
+                ReplacementPolicyType.FIFO,
+                cache.getActivePolicyType());
+
+        assertEquals(10, cache.get("A").orElseThrow());
+    }
+
+    @Test
+    void switchingToSamePolicyInstanceDoesNotRecordSwitchMetrics() {
+
+        PerformanceAnalyzer analyzer = new PerformanceAnalyzer();
+        FifoPolicy<String, Integer> policy = new FifoPolicy<>();
+
+        CacheEngine<String, Integer> cache = new CacheEngine<>(
+                3,
+                policy,
+                event -> {
+                },
+                analyzer);
+
+        cache.switchPolicy(policy);
+
+        PerformanceReport report = analyzer.getCurrentReport();
+
+        assertEquals(0, report.getSuccessfulSwitchCount());
+        assertEquals(0, report.getFailedSwitchCount());
+    }
+
+    @Test
+    void constructorRejectsNullPerformanceMetricsListener() {
+
+        assertThrows(
+                NullPointerException.class,
+                () -> new CacheEngine<String, Integer>(
+                        3,
+                        new FifoPolicy<>(),
+                        event -> {
+                        },
+                        null));
     }
 
     private static final class FailingRebuildPolicy<K, V>
