@@ -54,6 +54,10 @@ public final class CacheEngine<K, V> {
         this.replacementPolicy.rebuild(List.of());
     }
 
+    public ReplacementPolicyType getActivePolicyType() {
+        return replacementPolicy.getType();
+    }
+
     public void put(K key, V value) {
 
         Objects.requireNonNull(key, "Key cannot be null");

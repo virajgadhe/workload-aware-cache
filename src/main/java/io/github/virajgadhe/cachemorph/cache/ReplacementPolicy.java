@@ -5,6 +5,9 @@ import java.util.Optional;
 
 public interface ReplacementPolicy<K, V> {
 
+    // Identifies the replacement policy.
+    ReplacementPolicyType getType();
+
     // Register a newly inserted cache entry.
     void onInsert(CacheEntry<K, V> entry);
 
