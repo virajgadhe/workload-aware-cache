@@ -65,11 +65,11 @@ Determine which entry should be removed when the cache reaches its capacity.
 
 The initial implementation will support:
 
-| Policy | Eviction Strategy |
-|---|---|
-| FIFO | Evicts the earliest inserted entry. |
-| LRU | Evicts the least recently accessed entry. |
-| LFU | Evicts the least frequently accessed entry. |
+| Policy | Eviction Strategy                           |
+| ------ | ------------------------------------------- |
+| FIFO   | Evicts the earliest inserted entry.         |
+| LRU    | Evicts the least recently accessed entry.   |
+| LFU    | Evicts the least frequently accessed entry. |
 
 All policies will implement a common `ReplacementPolicy` interface, allowing the Cache Engine to work with different strategies.
 
@@ -166,7 +166,95 @@ Python Dashboard
 Performance Visualization
 ```
 
-## 7. Design Considerations
+## 7. JSON Export Contract
+
+The Java application exports performance reports in JSON format using the Jackson library. This JSON acts as the data interface between the Java application and the Python dashboard.
+
+The exported JSON contains three main sections:
+
+- `requestMetrics`: Cache request statistics and processing times.
+- `policySwitchMetrics`: Successful and failed policy switches and their switching overhead.
+- `latestWorkloadProfile`: Aggregate information about the most recently recorded workload profile.
+
+### 7.1 JSON Structure
+
+The JSON export follows this structure:
+
+```json
+{
+  "schemaVersion": 1,
+  "requestMetrics": {
+    "requestCount": 100,
+    "hitCount": 60,
+    "missCount": 20,
+    "readHitRatio": 0.75,
+    "evictionCount": 10,
+    "processingTimeNanos": {
+      "total": 5000000,
+      "average": 50000.0,
+      "minimum": 1000,
+      "maximum": 150000
+    }
+  },
+  "policySwitchMetrics": {
+    "successfulSwitchCount": 3,
+    "failedSwitchCount": 1,
+    "successfulSwitchingOverheadNanos": {
+      "total": 900000,
+      "average": 300000.0
+    },
+    "failedSwitchingOverheadNanos": {
+      "total": 200000,
+      "average": 200000.0
+    }
+  },
+  "latestWorkloadProfile": {
+    "requestCount": 100,
+    "readCount": 80,
+    "writeCount": 20,
+    "hitCount": 60,
+    "missCount": 20,
+    "insertCount": 12,
+    "updateCount": 8,
+    "uniqueKeyCount": 15,
+    "reuseRate": 0.85
+  }
+}
+```
+
+The values above are illustrative.
+
+### 7.2 Metric Definitions
+
+- `requestCount`: Total number of cache requests.
+- `hitCount`: Number of successful GET requests.
+- `missCount`: Number of unsuccessful GET requests.
+- `readHitRatio`: Ratio of cache hits to total GET requests.
+- `evictionCount`: Total number of evicted entries.
+- `processingTimeNanos`: Total, average, minimum and maximum request processing times in nanoseconds.
+
+The read hit ratio is calculated as:
+
+`hitCount / (hitCount + missCount)`
+
+Policy-switching metrics separately record successful and failed switches, including their total and average switching overhead in nanoseconds.
+
+The workload profile contains request counts, read/write distribution, hit/miss counts, insert/update counts, unique key count and reuse rate.
+
+### 7.3 Export Behaviour
+
+The `PerformanceReportJsonExporter` converts a `PerformanceReport` into a JSON string or writes it to a UTF-8 encoded file.
+
+The export follows these rules:
+
+- `schemaVersion` identifies the JSON format version.
+- Individual cache keys and key-frequency mappings are not exported.
+- `latestWorkloadProfile` is `null` when no workload profile is available.
+- Performance metrics are cumulative, whereas the workload profile represents the latest recorded profile. Their request counts may differ.
+
+The Python dashboard will consume this JSON structure to visualize cache performance, policy-switching overhead and workload characteristics.
+
+## 8. Design Considerations
 
 - **Modularity:** Keep cache management, replacement policies, and adaptive logic separate.
 - **Extensibility:** Support additional policies through a common interface.
@@ -174,6 +262,6 @@ Performance Visualization
 - **Adaptation Stability:** Avoid unnecessary switches caused by temporary workload changes.
 - **Performance Evaluation:** Measure adaptation benefits against policy-switching overhead.
 
-## 8. Project Status
+## 9. Project Status
 
 **Architecture defined — implementation under development.**
