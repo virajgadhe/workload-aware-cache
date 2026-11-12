@@ -913,6 +913,68 @@ class CacheEngineTest {
                         null));
     }
 
+     @Test
+    void recordsPutMetricsWhenEventListenerThrowsAfterMutation() {
+
+        PerformanceAnalyzer analyzer = new PerformanceAnalyzer();
+
+        IllegalStateException listenerFailure =
+                new IllegalStateException("Simulated event listener failure");
+
+        CacheEngine<String, Integer> cache = new CacheEngine<>(
+                2,
+                new FifoPolicy<>(),
+                event -> {
+                    throw listenerFailure;
+                },
+                analyzer);
+
+        IllegalStateException thrown = assertThrows(
+                IllegalStateException.class,
+                () -> cache.put("A", 10));
+
+        assertSame(listenerFailure, thrown);
+
+        assertTrue(cache.containsKey("A"));
+
+        PerformanceReport report = analyzer.getCurrentReport();
+
+        assertEquals(1, report.getRequestCount());
+        assertEquals(0, report.getHitCount());
+        assertEquals(0, report.getMissCount());
+    }
+
+    @Test
+    void recordsGetMissMetricsWhenEventListenerThrows() {
+
+        PerformanceAnalyzer analyzer = new PerformanceAnalyzer();
+
+        IllegalStateException listenerFailure =
+                new IllegalStateException("Simulated event listener failure");
+
+        CacheEngine<String, Integer> cache = new CacheEngine<>(
+                2,
+                new FifoPolicy<>(),
+                event -> {
+                    throw listenerFailure;
+                },
+                analyzer);
+
+        IllegalStateException thrown = assertThrows(
+                IllegalStateException.class,
+                () -> cache.get("missing"));
+
+        assertSame(listenerFailure, thrown);
+
+        assertEquals(1, cache.getMissCount());
+
+        PerformanceReport report = analyzer.getCurrentReport();
+
+        assertEquals(1, report.getRequestCount());
+        assertEquals(1, report.getMissCount());
+        assertEquals(0, report.getHitCount());
+    }
+
     private static final class FailingRebuildPolicy<K, V>
             implements ReplacementPolicy<K, V> {
 
