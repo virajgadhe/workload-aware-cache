@@ -32,6 +32,7 @@ While these systems provide established eviction mechanisms, CacheMorph focuses 
 - **Adaptive Controller:** Decides when to switch replacement policies based on workload characteristics.
 - **Performance Analyzer:** Evaluates cache performance and switching overhead.
 - **Dashboard:** Visualizes cache performance metrics, policy switching and workload characteristics.
+- **Workload Classifier:** Derives workload characteristics from the observed access profile.
 
 ## Performance Metrics
 
