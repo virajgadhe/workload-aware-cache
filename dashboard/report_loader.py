@@ -231,6 +231,12 @@ def _validate_policy_metrics(data):
             section
         )
 
+        if count == 0 and total != 0:
+            raise ReportValidationError(
+                f"{section}.{category}SwitchingOverheadNanos.total must be "
+                f"zero when {category}SwitchCount is zero."
+            )
+
         _validate_average(
             total,
             count,

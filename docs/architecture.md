@@ -4,11 +4,11 @@
 
 CacheMorph is a modular, Java-based in-memory caching system designed to adapt its replacement policy to changing data access patterns.
 
-The architecture separates cache management, replacement policies, workload analysis, and adaptive decision-making. This allows the system to respond to workload changes without unnecessarily disrupting existing cache contents.
+The architecture separates cache management, replacement policies, workload analysis, adaptive decision-making and performance reporting. The Java application handles all cache operations, replacement algorithms and adaptive policy decisions. The Python dashboard consumes the exported JSON report and provides performance visualizations.
 
 ## 2. System Architecture
 
-````mermaid
+```mermaid
 flowchart TB
     Client["Client Application"] --> API["AdaptiveCache API<br/>get() / put()"]
     API --> Engine["Cache Engine"]
@@ -38,82 +38,95 @@ flowchart TB
     Engine -->|"Cache events"| Analyzer
     Controller -->|"Policy-change request"| Engine
 
-    Engine -->|"Performance metrics"| Performance["Performance Analyzer"]
+    Engine -->|"Request and switch metrics"| Performance["Performance Analyzer"]
     Performance --> Exporter["JSON Exporter"]
-    Exporter --> JSON["JSON Report"]
-    JSON --> Dashboard["Python Streamlit Dashboard"]```
+    Exporter --> Report["Schema-v1 JSON Report"]
+    Report --> Dashboard["Python Streamlit Dashboard"]
+```
 
-The architecture has two main flows:
+The system has two main flows:
 
-- **Cache operations:** The Cache Engine handles requests, storage, and eviction using the active replacement policy.
-- **Policy adaptation:** The Workload Analyzer monitors access patterns, while the Adaptive Controller decides whether a policy change is necessary.
+- **Cache operations:** The Cache Engine handles requests, storage and eviction using the active replacement policy.
+- **Policy adaptation:** The Workload Analyzer observes cache events over a sliding window. The Workload Classifier derives workload characteristics, and the Adaptive Controller decides whether a policy change is justified.
 
-The Cache Engine applies the selected policy.
+The Cache Engine applies a requested policy change. Existing cache entries are retained when the replacement policy is rebuilt.
 
 ## 3. Core Components
 
 ### 3.1 Cache Engine
 
-Manages cache operations and coordinates storage and eviction.
+The Cache Engine manages cache operations and coordinates storage and eviction.
 
 - Handles `get()` and `put()` operations.
 - Maintains cache entries and capacity.
 - Tracks cache hits and misses.
 - Requests eviction when the cache is full.
 - Coordinates with the active replacement policy.
-- Sends request information to the Workload Analyzer.
+- Publishes cache events for workload analysis.
+- Reports request metrics to the Performance Analyzer.
 
 ### 3.2 Replacement Policies
 
-Determine which entry should be removed when the cache reaches its capacity.
+Replacement policies determine which entry is removed when the cache reaches its capacity. CacheMorph implements three policies:
 
-The initial implementation will support:
+| Policy | Eviction Strategy |
+| --- | --- |
+| FIFO | Evicts the earliest inserted entry. |
+| LRU | Evicts the least recently accessed entry. |
+| LFU | Evicts the least frequently accessed entry. |
 
-| Policy | Eviction Strategy                           |
-| ------ | ------------------------------------------- |
-| FIFO   | Evicts the earliest inserted entry.         |
-| LRU    | Evicts the least recently accessed entry.   |
-| LFU    | Evicts the least frequently accessed entry. |
-
-All policies will implement a common `ReplacementPolicy` interface, allowing the Cache Engine to work with different strategies.
+All policies implement the common `ReplacementPolicy` interface, allowing the Cache Engine to use different strategies without changing its cache-operation interface.
 
 ### 3.3 Workload Analyzer
 
-Monitors incoming cache requests and analyzes recent access patterns using a sliding window.
+The Workload Analyzer observes cache events over a sliding window and builds a profile of recent access patterns.
 
-It identifies workload characteristics and provides the analysis results to the Adaptive Controller.
+The profile includes request counts, read/write distribution, hit/miss counts, insert/update counts, unique-key information and reuse characteristics. The Workload Classifier derives workload characteristics from this profile. The adaptive decision logic uses workload concentration and reuse rate when selecting a replacement policy.
+
+Operation mix is recorded as a workload characteristic, but it does not influence policy selection.
 
 ### 3.4 Adaptive Controller
 
-Evaluates workload changes and decides whether the active replacement policy should change.
+The Adaptive Controller evaluates the classified workload and recommends a replacement policy using the configured thresholds.
 
-It also considers switching stability to avoid unnecessary policy changes caused by temporary workload fluctuations.
+The default policy-selection rules are:
 
-The selection rules and thresholds will be finalized during implementation and evaluation.
+| Condition | Recommendation |
+| --- | --- |
+| No workload data is available | No candidate policy |
+| Workload concentration is greater than or equal to the LFU threshold (`0.50`) | LFU |
+| Otherwise, reuse rate is greater than or equal to the LRU threshold (`0.50`) | LRU |
+| Neither threshold is reached | FIFO |
+
+LFU has priority when both the concentration and reuse-rate conditions qualify. Operation mix is not used to choose the policy.
+
+To reduce unnecessary switches caused by temporary workload fluctuations, the controller requires **three consecutive identical recommendations** before requesting a policy change.
 
 ### 3.5 Performance Analyzer
 
-Collects metrics to evaluate cache performance and the overhead of adaptation.
+The Performance Analyzer records cache-request metrics and policy-switch metrics.
 
-Metrics include:
+Request metrics include:
 
-- Cache hit and miss ratios
+- Request count
+- Hit and miss counts
+- Read hit ratio
 - Eviction count
-- Request processing time
-- Policy switch count
-- Switching overhead
+- Request processing time in nanoseconds, including total, average, minimum and maximum values
+
+Policy-switch metrics separately track successful and failed switch counts and their total and average switching overhead in nanoseconds.
+
+Request processing time includes synchronous event-listener processing. Policy-switching overhead is also recorded separately so the cost of policy transitions can be inspected directly.
 
 ### 3.6 Dashboard
 
-A Python-based dashboard that visualizes cache activity and performance comparisons using JSON results generated by the Java application.
+The Python dashboard uses Streamlit and Plotly to load and validate the exported JSON report and visualize request metrics, policy-switching metrics and workload characteristics.
 
-It does not implement cache operations or replacement algorithms.
+The dashboard consumes report data; it does not execute cache operations, replacement policies or adaptive decisions.
 
 ## 4. Policy Switching
 
-A policy change should preserve existing cache entries rather than clear the cache.
-
-Each entry will maintain the metadata required by the supported policies:
+A policy change preserves the cache's existing entries rather than clearing the cache. The entries retain the metadata required by the supported policies:
 
 - Insertion order
 - Last-access order
@@ -122,11 +135,11 @@ Each entry will maintain the metadata required by the supported policies:
 When a policy change is requested:
 
 1. The Adaptive Controller sends the selected policy to the Cache Engine.
-2. The Cache Engine initializes the new policy using existing cache entries and their metadata.
-3. The new policy builds its required internal state.
-4. The Cache Engine activates the new policy.
+2. The Cache Engine initializes the new policy using the existing cache entries and their metadata.
+3. The new policy rebuilds its internal state.
+4. The Cache Engine activates the new policy after the rebuild succeeds.
 
-Existing cache contents remain unchanged during the transition. The cost of rebuilding policy state will be measured as switching overhead.
+If rebuilding the new policy fails, the requested policy is not activated and the existing active policy remains in use. Successful and failed switches are tracked separately, and their overhead is measured in nanoseconds.
 
 ## 5. Request Processing
 
@@ -135,7 +148,7 @@ Existing cache contents remain unchanged during the transition. The cost of rebu
 1. The Cache Engine searches for the requested key.
 2. On a hit, it returns the value and updates the entry's access metadata.
 3. On a miss, it records the miss.
-4. The request is reported to the Workload Analyzer.
+4. The cache event is published for workload analysis, and request metrics are recorded.
 
 ### Put Operation
 
@@ -144,45 +157,44 @@ Existing cache contents remain unchanged during the transition. The cost of rebu
 3. Otherwise, the available cache capacity is checked.
 4. If the cache is full, the active policy selects an entry for eviction.
 5. The selected entry is removed and the new entry is inserted.
-6. The request is reported to the Workload Analyzer.
+6. The cache event is published for workload analysis, and request metrics are recorded.
 
-The Workload Analyzer evaluates requests over observation windows. The Adaptive Controller uses this analysis to decide whether a policy change is justified.
+The Workload Analyzer evaluates cache events over its sliding window. The Adaptive Controller uses the resulting workload characteristics and its consecutive-recommendation requirement to decide whether to request a policy change.
 
 ## 6. Data Flow
 
-The Java application handles cache operations, replacement, workload analysis, adaptation, and performance measurement.
-
-The Performance Analyzer exports results in JSON format, which the Python dashboard uses for visualization.
+The Java application handles cache operations, replacement, workload analysis, adaptive decisions and performance measurement. The JSON exporter writes the report, and the Python dashboard reads that report for visualization.
 
 ```text
-Java Application
-       |
-       v
+Java CacheMorph Application
+          |
+          v
 Performance Analyzer
-       |
-       v
-    JSON Data
-       |
-       v
-Python Dashboard
-       |
-       v
-Performance Visualization
-````
+          |
+          v
+Schema-v1 JSON Report
+          |
+          v
+Python Streamlit Dashboard
+          |
+          v
+Performance and Workload Visualizations
+```
 
 ## 7. JSON Export Contract
 
-The Java application exports performance reports in JSON format using the Jackson library. This JSON acts as the data interface between the Java application and the Python dashboard.
+The Java application exports performance reports in JSON format. The JSON report is the interface between the Java application and the Python dashboard.
 
-The exported JSON contains three main sections:
+The schema-v1 report contains four top-level fields:
 
-- `requestMetrics`: Cache request statistics and processing times.
+- `schemaVersion`: Version of the report format. The current version is `1`.
+- `requestMetrics`: Cache request statistics and processing-time metrics.
 - `policySwitchMetrics`: Successful and failed policy switches and their switching overhead.
-- `latestWorkloadProfile`: Aggregate information about the most recently recorded workload profile.
+- `latestWorkloadProfile`: The most recently recorded workload profile, or `null` when no profile is available.
 
 ### 7.1 JSON Structure
 
-The JSON export follows this structure:
+The following example illustrates the report structure. Values are illustrative.
 
 ```json
 {
@@ -226,24 +238,26 @@ The JSON export follows this structure:
 }
 ```
 
-The values above are illustrative.
-
 ### 7.2 Metric Definitions
 
-- `requestCount`: Total number of cache requests.
+- `requestCount`: Total number of cache requests recorded by the Performance Analyzer.
 - `hitCount`: Number of successful GET requests.
 - `missCount`: Number of unsuccessful GET requests.
 - `readHitRatio`: Ratio of cache hits to total GET requests.
 - `evictionCount`: Total number of evicted entries.
 - `processingTimeNanos`: Total, average, minimum and maximum request processing times in nanoseconds.
+- `successfulSwitchCount`: Number of successful replacement-policy switches.
+- `failedSwitchCount`: Number of failed replacement-policy switches.
+- `successfulSwitchingOverheadNanos`: Total and average time spent on successful switches.
+- `failedSwitchingOverheadNanos`: Total and average time spent on failed switches.
 
 The read hit ratio is calculated as:
 
-`hitCount / (hitCount + missCount)`
+```text
+hitCount / (hitCount + missCount)
+```
 
-Policy-switching metrics separately record successful and failed switches, including their total and average switching overhead in nanoseconds.
-
-The workload profile contains request counts, read/write distribution, hit/miss counts, insert/update counts, unique key count and reuse rate.
+The workload profile contains the request count, read/write distribution, hit/miss counts, insert/update counts, unique-key count and reuse rate for the latest recorded profile.
 
 ### 7.3 Export Behaviour
 
@@ -251,21 +265,22 @@ The `PerformanceReportJsonExporter` converts a `PerformanceReport` into a JSON s
 
 The export follows these rules:
 
-- `schemaVersion` identifies the JSON format version.
+- `schemaVersion` identifies the JSON format version. The current version is `1`.
 - Individual cache keys and key-frequency mappings are not exported.
 - `latestWorkloadProfile` is `null` when no workload profile is available.
-- Performance metrics are cumulative, whereas the workload profile represents the latest recorded profile. Their request counts may differ.
-
-The Python dashboard will consume this JSON structure to visualize cache performance, policy-switching overhead and workload characteristics.
+- Performance metrics are cumulative, whereas `latestWorkloadProfile` represents the latest recorded profile. Their request counts may differ.
+- The Python report loader validates the report structure and rejects unsupported schema versions.
 
 ## 8. Design Considerations
 
-- **Modularity:** Keep cache management, replacement policies, and adaptive logic separate.
-- **Extensibility:** Support additional policies through a common interface.
-- **State Preservation:** Retain existing cache entries during policy transitions.
-- **Adaptation Stability:** Avoid unnecessary switches caused by temporary workload changes.
-- **Performance Evaluation:** Measure adaptation benefits against policy-switching overhead.
+- **Modularity:** Cache management, replacement policies and adaptive logic remain separate components.
+- **State preservation:** Existing cache entries are retained during policy transitions.
+- **Adaptation stability:** Consecutive identical recommendations reduce unnecessary policy changes.
+- **Observable overhead:** Request processing time and policy-switching overhead are recorded as separate metrics.
+- **Report compatibility:** The Java exporter and Python dashboard share the versioned JSON contract.
 
 ## 9. Project Status
 
-**Architecture defined — implementation under development.**
+The core Java cache implementation, adaptive policy-selection flow, performance reporting and Python dashboard integration are implemented.
+
+Comparative benchmarking of the adaptive approach against fixed FIFO, LRU and LFU policies remains future work.

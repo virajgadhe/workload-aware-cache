@@ -100,12 +100,11 @@ public final class CacheEngine<K, V> {
 
             replacementPolicy.onAccess(existingEntry);
 
-            CacheEvent<K> event = publishEvent(
+            publishEventAndPerformanceMetrics(
                     CacheEvent.Operation.PUT,
                     key,
-                    CacheEvent.Outcome.UPDATE);
-
-            publishPerformanceMetrics(event, startNanos);
+                    CacheEvent.Outcome.UPDATE,
+                    startNanos);
 
             return;
         }
@@ -144,12 +143,11 @@ public final class CacheEngine<K, V> {
         storage.put(key, newEntry);
         replacementPolicy.onInsert(newEntry);
 
-        CacheEvent<K> event = publishEvent(
+        publishEventAndPerformanceMetrics(
                 CacheEvent.Operation.PUT,
                 key,
-                CacheEvent.Outcome.INSERT);
-
-        publishPerformanceMetrics(event, startNanos);
+                CacheEvent.Outcome.INSERT,
+                startNanos);
     }
 
     public Optional<V> get(K key) {
@@ -164,12 +162,11 @@ public final class CacheEngine<K, V> {
 
             missCount++;
 
-            CacheEvent<K> event = publishEvent(
+            publishEventAndPerformanceMetrics(
                     CacheEvent.Operation.GET,
                     key,
-                    CacheEvent.Outcome.MISS);
-
-            publishPerformanceMetrics(event, startNanos);
+                    CacheEvent.Outcome.MISS,
+                    startNanos);
 
             return Optional.empty();
         }
@@ -179,12 +176,11 @@ public final class CacheEngine<K, V> {
         entry.recordAccess(++operationOrder);
         replacementPolicy.onAccess(entry);
 
-        CacheEvent<K> event = publishEvent(
+        publishEventAndPerformanceMetrics(
                 CacheEvent.Operation.GET,
                 key,
-                CacheEvent.Outcome.HIT);
-
-        publishPerformanceMetrics(event, startNanos);
+                CacheEvent.Outcome.HIT,
+                startNanos);
 
         return Optional.of(entry.getValue());
     }
@@ -238,8 +234,7 @@ public final class CacheEngine<K, V> {
             return;
         }
 
-        ReplacementPolicyType previousPolicyType =
-                replacementPolicy.getType();
+        ReplacementPolicyType previousPolicyType = replacementPolicy.getType();
 
         ReplacementPolicyType newPolicyType = newPolicy.getType();
 
@@ -282,10 +277,11 @@ public final class CacheEngine<K, V> {
                 durationNanos);
     }
 
-    private CacheEvent<K> publishEvent(
+    private void publishEventAndPerformanceMetrics(
             CacheEvent.Operation operation,
             K key,
-            CacheEvent.Outcome outcome) {
+            CacheEvent.Outcome outcome,
+            long startNanos) {
 
         CacheEvent<K> event = new CacheEvent<>(
                 ++eventSequence,
@@ -293,9 +289,35 @@ public final class CacheEngine<K, V> {
                 key,
                 outcome);
 
-        eventListener.onEvent(event);
+        Throwable eventFailure = null;
 
-        return event;
+        try {
+            eventListener.onEvent(event);
+        } catch (RuntimeException | Error exception) {
+            eventFailure = exception;
+        }
+
+        try {
+            publishPerformanceMetrics(event, startNanos);
+        } catch (RuntimeException | Error metricsException) {
+
+            if (eventFailure == null) {
+                throw metricsException;
+            }
+
+            // Preserve the original event-listener failure.
+            if (metricsException != eventFailure) {
+                eventFailure.addSuppressed(metricsException);
+            }
+        }
+
+        if (eventFailure instanceof RuntimeException exception) {
+            throw exception;
+        }
+
+        if (eventFailure instanceof Error error) {
+            throw error;
+        }
     }
 
     private void publishPerformanceMetrics(

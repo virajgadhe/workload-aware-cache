@@ -1,6 +1,5 @@
 import json
 import unittest
-from copy import deepcopy
 
 from dashboard.report_loader import (
     ReportValidationError,
@@ -76,6 +75,26 @@ class ReportLoaderTest(unittest.TestCase):
 
         self.assertIsNone(result["latestWorkloadProfile"])
 
+    def test_accepts_zero_switch_metrics_with_zero_overhead(self):
+        report = create_valid_report()
+
+        report["policySwitchMetrics"] = {
+            "successfulSwitchCount": 0,
+            "failedSwitchCount": 0,
+            "successfulSwitchingOverheadNanos": {
+                "total": 0,
+                "average": 0.0,
+            },
+            "failedSwitchingOverheadNanos": {
+                "total": 0,
+                "average": 0.0,
+            },
+        }
+
+        result = load_report(json.dumps(report))
+
+        self.assertEqual(result, report)
+
     def test_rejects_invalid_json(self):
         with self.assertRaises(ReportValidationError):
             load_report('{"schemaVersion": 1,')
@@ -87,6 +106,20 @@ class ReportLoaderTest(unittest.TestCase):
         with self.assertRaises(ReportValidationError):
             load_report(json.dumps(report))
 
+    def test_rejects_all_unsupported_schema_versions(self):
+        for version in (0, 2, 3):
+            with self.subTest(version=version):
+                report = create_valid_report()
+                report["schemaVersion"] = version
+
+                with self.assertRaises(ReportValidationError) as context:
+                    load_report(json.dumps(report))
+
+                self.assertIn(
+                    "schema version",
+                    str(context.exception).lower()
+                )
+
     def test_rejects_missing_workload_profile_field(self):
         report = create_valid_report()
         del report["latestWorkloadProfile"]
@@ -94,12 +127,69 @@ class ReportLoaderTest(unittest.TestCase):
         with self.assertRaises(ReportValidationError):
             load_report(json.dumps(report))
 
+    def test_rejects_missing_required_top_level_sections(self):
+        required_sections = (
+            "schemaVersion",
+            "requestMetrics",
+            "policySwitchMetrics",
+            "latestWorkloadProfile",
+        )
+
+        for section in required_sections:
+            with self.subTest(section=section):
+                report = create_valid_report()
+                del report[section]
+
+                with self.assertRaises(ReportValidationError) as context:
+                    load_report(json.dumps(report))
+
+                self.assertIn(section, str(context.exception))
+
+    def test_rejects_incorrect_types_for_required_sections(self):
+        invalid_sections = (
+            ("schemaVersion", "1"),
+            ("schemaVersion", 1.0),
+            ("requestMetrics", []),
+            ("requestMetrics", None),
+            ("policySwitchMetrics", "invalid"),
+            ("latestWorkloadProfile", []),
+        )
+
+        for section, value in invalid_sections:
+            with self.subTest(section=section, value=value):
+                report = create_valid_report()
+                report[section] = value
+
+                with self.assertRaises(ReportValidationError) as context:
+                    load_report(json.dumps(report))
+
+                self.assertIn(section, str(context.exception))
+
     def test_rejects_incorrect_hit_ratio(self):
         report = create_valid_report()
         report["requestMetrics"]["readHitRatio"] = 0.60
 
         with self.assertRaises(ReportValidationError):
             load_report(json.dumps(report))
+
+    def test_rejects_policy_overhead_without_matching_switch(self):
+        for category in ("successful", "failed"):
+            with self.subTest(category=category):
+                report = create_valid_report()
+                metrics = report["policySwitchMetrics"]
+
+                metrics[f"{category}SwitchCount"] = 0
+                metrics[f"{category}SwitchingOverheadNanos"] = {
+                    "total": 1,
+                    "average": 0.0,
+                }
+
+                with self.assertRaises(ReportValidationError) as context:
+                    load_report(json.dumps(report))
+
+                error_message = str(context.exception)
+                self.assertIn(category, error_message)
+                self.assertIn("total must be zero", error_message)
 
     def test_rejects_inconsistent_request_timing(self):
         report = create_valid_report()
