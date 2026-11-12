@@ -2,6 +2,8 @@ package io.github.virajgadhe.cachemorph;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -9,7 +11,9 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AppTest {
@@ -17,8 +21,10 @@ class AppTest {
     @TempDir
     Path tempDir;
 
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
     @Test
-    void applicationStartupPrintsApplicationNameAndExportsReport()
+    void applicationStartupCompletesAndExportsValidJsonReport()
             throws IOException {
 
         PrintStream originalOut = System.out;
@@ -44,13 +50,40 @@ class AppTest {
                 "Application should display its name during startup");
 
         assertTrue(
+                consoleOutput.contains("CacheMorph execution completed."),
+                "Application should complete its execution");
+
+        assertTrue(
                 Files.exists(reportPath),
                 "Application should export a performance report");
 
-        String report = Files.readString(reportPath);
+        JsonNode report = objectMapper.readTree(
+                Files.readString(reportPath, StandardCharsets.UTF_8));
 
         assertTrue(
-                report.contains("requestMetrics"),
-                "Exported report should contain request metrics");
+                report.isObject(),
+                "Exported report should be a JSON object");
+
+        for (String section : List.of(
+                "schemaVersion",
+                "requestMetrics",
+                "policySwitchMetrics",
+                "latestWorkloadProfile")) {
+
+            assertTrue(
+                    report.has(section),
+                    "Exported report should contain " + section);
+        }
+
+        JsonNode schemaVersion = report.get("schemaVersion");
+
+        assertTrue(
+                schemaVersion.isInt(),
+                "schemaVersion should be an integer");
+
+        assertEquals(
+                1,
+                schemaVersion.intValue(),
+                "Exported report should use schema version 1");
     }
 }
