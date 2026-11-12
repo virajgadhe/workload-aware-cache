@@ -1,0 +1,113 @@
+package io.github.virajgadhe.cachemorph.adaptive;
+
+import io.github.virajgadhe.cachemorph.cache.CacheEngine;
+import io.github.virajgadhe.cachemorph.cache.CacheEvent;
+import io.github.virajgadhe.cachemorph.cache.ReplacementPolicy;
+import io.github.virajgadhe.cachemorph.cache.ReplacementPolicyType;
+import io.github.virajgadhe.cachemorph.performance.PerformanceAnalyzer;
+import io.github.virajgadhe.cachemorph.performance.PerformanceReport;
+import io.github.virajgadhe.cachemorph.workload.WorkloadAnalyzer;
+import io.github.virajgadhe.cachemorph.workload.WorkloadClassification;
+import io.github.virajgadhe.cachemorph.workload.WorkloadClassifier;
+import io.github.virajgadhe.cachemorph.workload.WorkloadProfile;
+
+import java.util.Objects;
+import java.util.Optional;
+
+public final class AdaptiveCache<K, V> {
+
+    private final WorkloadAnalyzer<K> workloadAnalyzer;
+    private final WorkloadClassifier workloadClassifier;
+    private final PerformanceAnalyzer performanceAnalyzer;
+
+    private final CacheEngine<K, V> cacheEngine;
+    private final AdaptiveController<K, V> adaptiveController;
+
+    public AdaptiveCache(
+            int cacheCapacity,
+            int windowCapacity,
+            ReplacementPolicy<K, V> initialPolicy) {
+
+        this(
+                cacheCapacity,
+                windowCapacity,
+                initialPolicy,
+                new AdaptiveControllerConfig());
+    }
+
+    public AdaptiveCache(
+            int cacheCapacity,
+            int windowCapacity,
+            ReplacementPolicy<K, V> initialPolicy,
+            AdaptiveControllerConfig controllerConfig) {
+
+        Objects.requireNonNull(
+                initialPolicy,
+                "Initial replacement policy cannot be null");
+
+        Objects.requireNonNull(
+                controllerConfig,
+                "Controller configuration cannot be null");
+
+        this.workloadAnalyzer = new WorkloadAnalyzer<>(windowCapacity);
+        this.workloadClassifier = new WorkloadClassifier();
+        this.performanceAnalyzer = new PerformanceAnalyzer();
+
+        this.cacheEngine = new CacheEngine<>(
+                cacheCapacity,
+                initialPolicy,
+                this::handleCacheEvent,
+                performanceAnalyzer);
+
+        this.adaptiveController = new AdaptiveController<>(
+                cacheEngine,
+                controllerConfig);
+    }
+
+    public void put(K key, V value) {
+        cacheEngine.put(key, value);
+    }
+
+    public Optional<V> get(K key) {
+        return cacheEngine.get(key);
+    }
+
+    public int size() {
+        return cacheEngine.size();
+    }
+
+    public int capacity() {
+        return cacheEngine.capacity();
+    }
+
+    public ReplacementPolicyType getActivePolicyType() {
+        return cacheEngine.getActivePolicyType();
+    }
+
+    public WorkloadProfile<K> getCurrentWorkloadProfile() {
+        return workloadAnalyzer.getCurrentProfile();
+    }
+
+    public PerformanceReport getPerformanceReport() {
+        return performanceAnalyzer.getCurrentReport();
+    }
+
+    private void handleCacheEvent(CacheEvent<K> event) {
+
+        workloadAnalyzer.onEvent(event);
+
+        if (!workloadAnalyzer.isWindowFull()) {
+            return;
+        }
+
+        WorkloadProfile<K> profile =
+                workloadAnalyzer.getCurrentProfile();
+
+        performanceAnalyzer.recordWorkloadProfile(profile);
+
+        WorkloadClassification classification =
+                workloadClassifier.classify(profile);
+
+        adaptiveController.evaluate(classification);
+    }
+}

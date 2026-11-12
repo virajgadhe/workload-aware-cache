@@ -8,13 +8,12 @@ The architecture separates cache management, replacement policies, workload anal
 
 ## 2. System Architecture
 
-```mermaid
+````mermaid
 flowchart TB
-    Client["Client Application"] --> API["Cache API<br/>get() / put()"]
+    Client["Client Application"] --> API["AdaptiveCache API<br/>get() / put()"]
     API --> Engine["Cache Engine"]
 
     Engine <--> |"Read / write"| Storage[("Cache Storage")]
-
     Engine <--> |"Record access / select victim"| RP["ReplacementPolicy Interface"]
 
     subgraph Policies["Replacement Policy Implementations"]
@@ -27,17 +26,22 @@ flowchart TB
     LRU -.->|"Implements"| RP
     LFU -.->|"Implements"| RP
 
-    Engine -->|"Request events"| Analyzer["Workload Analyzer"]
-    Analyzer -->|"Workload profile"| Controller["Adaptive Controller"]
+    subgraph Adaptive["Adaptive Integration"]
+        Analyzer["Workload Analyzer<br/>Sliding Window"]
+        Classifier["Workload Classifier"]
+        Controller["Adaptive Controller"]
+
+        Analyzer --> Classifier
+        Classifier --> Controller
+    end
+
+    Engine -->|"Cache events"| Analyzer
     Controller -->|"Policy-change request"| Engine
 
-    Engine -->|"Cache metrics"| Performance["Performance Analyzer"]
-    Analyzer -->|"Workload metrics"| Performance
-    Controller -->|"Adaptation metrics"| Performance
-
-    Performance -->|"Export results"| JSON["JSON Data"]
-    JSON --> Dashboard["Python Dashboard"]
-```
+    Engine -->|"Performance metrics"| Performance["Performance Analyzer"]
+    Performance --> Exporter["JSON Exporter"]
+    Exporter --> JSON["JSON Report"]
+    JSON --> Dashboard["Python Streamlit Dashboard"]```
 
 The architecture has two main flows:
 
@@ -164,7 +168,7 @@ Python Dashboard
        |
        v
 Performance Visualization
-```
+````
 
 ## 7. JSON Export Contract
 
