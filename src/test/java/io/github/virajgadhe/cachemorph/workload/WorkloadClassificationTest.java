@@ -200,6 +200,11 @@ class WorkloadClassificationTest {
     @Test
     void allFieldsAreFinal() {
         for (Field field : WorkloadClassification.class.getDeclaredFields()) {
+
+            if (field.isSynthetic()) {
+                continue;
+            }
+
             assertTrue(
                     Modifier.isFinal(field.getModifiers()),
                     field.getName() + " must be final");

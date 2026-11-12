@@ -25,6 +25,10 @@ public final class WorkloadAnalyzer<K> implements CacheEventListener<K> {
         this.keyFrequencies = new HashMap<>();
     }
 
+    public boolean isWindowFull() {
+        return window.size() == window.capacity();
+    }
+
     @Override
     public void onEvent(CacheEvent<K> event) {
 
