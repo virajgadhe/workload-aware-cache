@@ -13,6 +13,7 @@ import io.github.virajgadhe.cachemorph.workload.WorkloadClassification;
 import io.github.virajgadhe.cachemorph.workload.WorkloadClassifier;
 import io.github.virajgadhe.cachemorph.workload.WorkloadProfile;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -25,6 +26,8 @@ public final class AdaptiveCache<K, V> {
 
     private final CacheEngine<K, V> cacheEngine;
     private final AdaptiveController<K, V> adaptiveController;
+    private final boolean detailedTracingEnabled;
+    private final List<WorkloadProfileHistoryRecord<K>> workloadProfileHistory;
 
     public AdaptiveCache(
             int cacheCapacity,
@@ -67,6 +70,11 @@ public final class AdaptiveCache<K, V> {
                 controllerConfig,
                 "Controller configuration cannot be null");
 
+        this.detailedTracingEnabled = detailedTracingEnabled;
+        this.workloadProfileHistory = detailedTracingEnabled
+                ? new ArrayList<>()
+                : List.of();
+
         this.workloadAnalyzer = new WorkloadAnalyzer<>(windowCapacity);
         this.workloadClassifier = new WorkloadClassifier();
         this.performanceAnalyzer = new PerformanceAnalyzer();
@@ -80,7 +88,8 @@ public final class AdaptiveCache<K, V> {
 
         this.adaptiveController = new AdaptiveController<>(
                 cacheEngine,
-                controllerConfig);
+                controllerConfig,
+                detailedTracingEnabled);
     }
 
     public void put(K key, V value) {
@@ -111,6 +120,14 @@ public final class AdaptiveCache<K, V> {
         return cacheEngine.getEvictionHistory();
     }
 
+    public List<WorkloadProfileHistoryRecord<K>> getWorkloadProfileHistory() {
+        return List.copyOf(workloadProfileHistory);
+    }
+
+    public List<AdaptiveDecisionRecord> getAdaptiveDecisionHistory() {
+        return adaptiveController.getDecisionHistory();
+    }
+
     public WorkloadProfile<K> getCurrentWorkloadProfile() {
         return workloadAnalyzer.getCurrentProfile();
     }
@@ -135,6 +152,14 @@ public final class AdaptiveCache<K, V> {
         WorkloadClassification classification =
                 workloadClassifier.classify(profile);
 
-        adaptiveController.evaluate(classification);
+        if (detailedTracingEnabled) {
+            workloadProfileHistory.add(
+                    new WorkloadProfileHistoryRecord<>(
+                            event.sequence(),
+                            profile,
+                            classification));
+        }
+
+        adaptiveController.evaluate(classification, event.sequence());
     }
 }
