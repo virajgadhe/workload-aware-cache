@@ -53,6 +53,23 @@ class AppTest {
                 consoleOutput.contains("CacheMorph execution completed."),
                 "Application should complete its execution");
 
+        assertTrue(consoleOutput.contains("Products in catalogue: 32"));
+        assertTrue(consoleOutput.contains("Cache capacity: 16"));
+
+        for (String phase : List.of(
+                "Phase 1: Uniform workload",
+                "Phase 2: Repeated hot set workload",
+                "Phase 3: Highly skewed workload",
+                "Phase 4: Sequential scan workload",
+                "Phase 5: Changing workload")) {
+
+            assertTrue(
+                    consoleOutput.contains(phase),
+                    "Application should execute " + phase);
+        }
+
+        assertTrue(consoleOutput.contains("Total requests: 756"));
+
         assertTrue(
                 Files.exists(reportPath),
                 "Application should export a performance report");
