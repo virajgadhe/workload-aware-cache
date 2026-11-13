@@ -2,6 +2,8 @@ package io.github.virajgadhe.cachemorph.adaptive;
 
 import io.github.virajgadhe.cachemorph.cache.CacheEngine;
 import io.github.virajgadhe.cachemorph.cache.CacheEvent;
+import io.github.virajgadhe.cachemorph.cache.CacheEntrySnapshot;
+import io.github.virajgadhe.cachemorph.cache.CacheEvictionRecord;
 import io.github.virajgadhe.cachemorph.cache.ReplacementPolicy;
 import io.github.virajgadhe.cachemorph.cache.ReplacementPolicyType;
 import io.github.virajgadhe.cachemorph.performance.PerformanceAnalyzer;
@@ -11,6 +13,7 @@ import io.github.virajgadhe.cachemorph.workload.WorkloadClassification;
 import io.github.virajgadhe.cachemorph.workload.WorkloadClassifier;
 import io.github.virajgadhe.cachemorph.workload.WorkloadProfile;
 
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -41,6 +44,21 @@ public final class AdaptiveCache<K, V> {
             ReplacementPolicy<K, V> initialPolicy,
             AdaptiveControllerConfig controllerConfig) {
 
+        this(
+                cacheCapacity,
+                windowCapacity,
+                initialPolicy,
+                controllerConfig,
+                false);
+    }
+
+    public AdaptiveCache(
+            int cacheCapacity,
+            int windowCapacity,
+            ReplacementPolicy<K, V> initialPolicy,
+            AdaptiveControllerConfig controllerConfig,
+            boolean detailedTracingEnabled) {
+
         Objects.requireNonNull(
                 initialPolicy,
                 "Initial replacement policy cannot be null");
@@ -57,7 +75,8 @@ public final class AdaptiveCache<K, V> {
                 cacheCapacity,
                 initialPolicy,
                 this::handleCacheEvent,
-                performanceAnalyzer);
+                performanceAnalyzer,
+                detailedTracingEnabled);
 
         this.adaptiveController = new AdaptiveController<>(
                 cacheEngine,
@@ -82,6 +101,14 @@ public final class AdaptiveCache<K, V> {
 
     public ReplacementPolicyType getActivePolicyType() {
         return cacheEngine.getActivePolicyType();
+    }
+
+    public List<CacheEntrySnapshot<K, V>> getCacheSnapshot() {
+        return cacheEngine.getCacheSnapshot();
+    }
+
+    public List<CacheEvictionRecord<K, V>> getEvictionHistory() {
+        return cacheEngine.getEvictionHistory();
     }
 
     public WorkloadProfile<K> getCurrentWorkloadProfile() {

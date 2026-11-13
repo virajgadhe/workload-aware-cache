@@ -78,4 +78,57 @@ class AdaptiveCacheTest {
         assertEquals(30, cache.get("C").orElseThrow());
         assertEquals(40, cache.get("D").orElseThrow());
     }
+
+    @Test
+    void exposesCacheSnapshotAndEvictionHistoryWhenTracingIsEnabled() {
+
+        AdaptiveCache<String, Integer> cache = new AdaptiveCache<>(
+                2,
+                100,
+                new FifoPolicy<>(),
+                new AdaptiveControllerConfig(0.50, 0.50, 3),
+                true);
+
+        cache.put("A", 10);
+        cache.put("B", 20);
+        cache.get("A");
+        cache.put("C", 30);
+
+        assertEquals(
+                java.util.List.of("B", "C"),
+                cache.getCacheSnapshot().stream()
+                        .map(snapshot -> snapshot.key())
+                        .toList());
+
+        assertEquals(1, cache.getEvictionHistory().size());
+
+        var eviction = cache.getEvictionHistory().get(0);
+
+        assertEquals(4, eviction.eventSequence());
+        assertEquals("A", eviction.evictedEntry().key());
+        assertEquals(10, eviction.evictedEntry().value());
+        assertEquals("C", eviction.insertedKey());
+        assertEquals(30, eviction.insertedValue());
+        assertEquals(
+                ReplacementPolicyType.FIFO,
+                eviction.activePolicy());
+    }
+
+    @Test
+    void detailedEvictionTracingRemainsDisabledByDefault() {
+
+        AdaptiveCache<String, Integer> cache = new AdaptiveCache<>(
+                1,
+                100,
+                new FifoPolicy<>(),
+                new AdaptiveControllerConfig(0.50, 0.50, 3));
+
+        cache.put("A", 10);
+        cache.put("B", 20);
+
+        assertEquals(1, cache.getPerformanceReport().getEvictionCount());
+        assertEquals(1, cache.getCacheSnapshot().size());
+        assertEquals("B", cache.getCacheSnapshot().get(0).key());
+        assertEquals(0, cache.getEvictionHistory().size());
+    }
 }

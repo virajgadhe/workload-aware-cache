@@ -944,7 +944,7 @@ class CacheEngineTest {
         assertEquals(0, report.getMissCount());
     }
 
-    @Test
+     @Test
     void recordsGetMissMetricsWhenEventListenerThrows() {
 
         PerformanceAnalyzer analyzer = new PerformanceAnalyzer();
@@ -973,6 +973,97 @@ class CacheEngineTest {
         assertEquals(1, report.getRequestCount());
         assertEquals(1, report.getMissCount());
         assertEquals(0, report.getHitCount());
+    }
+
+    @Test
+    void cacheSnapshotReturnsImmutableEntriesInInsertionOrder() {
+
+        CacheEngine<String, Integer> cache = new CacheEngine<>(3, new FifoPolicy<>());
+
+        cache.put("A", 10);
+        cache.put("B", 20);
+        cache.get("A");
+
+        List<CacheEntrySnapshot<String, Integer>> snapshot = cache.getCacheSnapshot();
+
+        assertEquals(
+                List.of("A", "B"),
+                snapshot.stream()
+                        .map(CacheEntrySnapshot::key)
+                        .toList());
+
+        CacheEntrySnapshot<String, Integer> first = snapshot.get(0);
+
+        assertEquals(10, first.value());
+        assertEquals(2, first.accessCount());
+        assertEquals(1, first.insertionOrder());
+        assertEquals(3, first.lastAccessOrder());
+
+        assertThrows(
+                UnsupportedOperationException.class,
+                () -> snapshot.add(
+                        new CacheEntrySnapshot<>("C", 30, 1, 3, 3)));
+
+        // Later cache updates must not change the captured metadata.
+        cache.put("A", 100);
+
+        assertEquals(10, first.value());
+        assertEquals(2, first.accessCount());
+        assertEquals(3, first.lastAccessOrder());
+    }
+
+    @Test
+    void evictionHistoryRecordsActualVictimAndTriggeringPut() {
+
+        CacheEngine<String, Integer> cache = new CacheEngine<>(
+                2,
+                new FifoPolicy<>(),
+                event -> {
+                },
+                new PerformanceAnalyzer(),
+                true);
+
+        cache.put("A", 10);
+        cache.put("B", 20);
+        cache.get("A");
+        cache.put("C", 30);
+
+        assertFalse(cache.containsKey("A"));
+        assertTrue(cache.containsKey("B"));
+        assertTrue(cache.containsKey("C"));
+
+        List<CacheEvictionRecord<String, Integer>> history = cache.getEvictionHistory();
+
+        assertEquals(1, history.size());
+
+        CacheEvictionRecord<String, Integer> eviction = history.get(0);
+
+        assertEquals(4, eviction.eventSequence());
+        assertEquals("A", eviction.evictedEntry().key());
+        assertEquals(10, eviction.evictedEntry().value());
+        assertEquals(2, eviction.evictedEntry().accessCount());
+        assertEquals(1, eviction.evictedEntry().insertionOrder());
+        assertEquals(3, eviction.evictedEntry().lastAccessOrder());
+
+        assertEquals("C", eviction.insertedKey());
+        assertEquals(30, eviction.insertedValue());
+        assertEquals(ReplacementPolicyType.FIFO, eviction.activePolicy());
+
+        assertThrows(
+                UnsupportedOperationException.class,
+                () -> history.add(eviction));
+    }
+
+    @Test
+    void evictionHistoryIsNotRecordedByDefault() {
+
+        CacheEngine<String, Integer> cache = new CacheEngine<>(1, new FifoPolicy<>());
+
+        cache.put("A", 10);
+        cache.put("B", 20);
+
+        assertEquals(1, cache.getEvictionCount());
+        assertTrue(cache.getEvictionHistory().isEmpty());
     }
 
     private static final class FailingRebuildPolicy<K, V>
