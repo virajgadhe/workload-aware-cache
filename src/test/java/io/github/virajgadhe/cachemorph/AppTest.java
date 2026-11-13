@@ -103,4 +103,46 @@ class AppTest {
                 schemaVersion.intValue(),
                 "Exported report should use schema version 1");
     }
+
+    @Test
+    void benchmarkModeRunsAllFourStrategiesOnTheSameTrace() throws IOException {
+
+        PrintStream originalOut = System.out;
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+
+        try (PrintStream capture = new PrintStream(
+                output, true, StandardCharsets.UTF_8)) {
+
+            System.setOut(capture);
+
+            App.main(new String[] { "benchmark" });
+
+        } finally {
+            System.setOut(originalOut);
+        }
+
+        String consoleOutput = output.toString(StandardCharsets.UTF_8);
+
+        assertTrue(consoleOutput.contains("Benchmark Mode"));
+        assertTrue(consoleOutput.contains("Trace requests: 756"));
+        assertTrue(consoleOutput.contains("Initial cache state: empty"));
+
+        for (String strategy : List.of("FIFO", "LRU", "LFU", "ADAPTIVE")) {
+            assertTrue(
+                    consoleOutput.contains(strategy),
+                    "Benchmark output should include " + strategy);
+        }
+
+        long completedStrategyRows = consoleOutput.lines()
+                .filter(line -> line.contains("requests=756"))
+                .count();
+
+        assertEquals(
+                4,
+                completedStrategyRows,
+                "All four strategies should process the complete trace");
+
+        assertTrue(
+                consoleOutput.contains("All four strategies replayed the same immutable trace."));
+    }
 }
