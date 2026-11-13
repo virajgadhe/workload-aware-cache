@@ -17,32 +17,18 @@ public final class PolicyBenchmarkResult {
     private final Strategy strategy;
     private final ReplacementPolicyType finalPolicyType;
     private final PerformanceReport performanceReport;
-    private final long totalExecutionTimeNanos;
+    private final BenchmarkTimingSummary timingSummary;
 
     public PolicyBenchmarkResult(
             Strategy strategy,
             ReplacementPolicyType finalPolicyType,
             PerformanceReport performanceReport,
-            long totalExecutionTimeNanos) {
+            BenchmarkTimingSummary timingSummary) {
 
-        this.strategy = Objects.requireNonNull(
-                strategy,
-                "Benchmark strategy cannot be null");
-
-        this.finalPolicyType = Objects.requireNonNull(
-                finalPolicyType,
-                "Final policy type cannot be null");
-
-        this.performanceReport = Objects.requireNonNull(
-                performanceReport,
-                "Performance report cannot be null");
-
-        if (totalExecutionTimeNanos < 0) {
-            throw new IllegalArgumentException(
-                    "Total execution time cannot be negative");
-        }
-
-        this.totalExecutionTimeNanos = totalExecutionTimeNanos;
+        this.strategy = Objects.requireNonNull(strategy);
+        this.finalPolicyType = Objects.requireNonNull(finalPolicyType);
+        this.performanceReport = Objects.requireNonNull(performanceReport);
+        this.timingSummary = Objects.requireNonNull(timingSummary);
     }
 
     public Strategy getStrategy() {
@@ -57,19 +43,38 @@ public final class PolicyBenchmarkResult {
         return performanceReport;
     }
 
-    public long getTotalExecutionTimeNanos() {
-        return totalExecutionTimeNanos;
+    public BenchmarkTimingSummary getTimingSummary() {
+        return timingSummary;
+    }
+
+    public double getMeanExecutionTimeNanos() {
+        return timingSummary.getMeanExecutionTimeNanos();
+    }
+
+    public double getMedianExecutionTimeNanos() {
+        return timingSummary.getMedianExecutionTimeNanos();
+    }
+
+    public long getMinimumExecutionTimeNanos() {
+        return timingSummary.getMinimumExecutionTimeNanos();
+    }
+
+    public long getMaximumExecutionTimeNanos() {
+        return timingSummary.getMaximumExecutionTimeNanos();
     }
 
     public double getThroughputOperationsPerSecond() {
 
-        long requestCount = performanceReport.getRequestCount();
+        double medianExecutionTimeNanos =
+                timingSummary.getMedianExecutionTimeNanos();
 
-        if (requestCount == 0 || totalExecutionTimeNanos == 0) {
+        if (performanceReport.getRequestCount() == 0
+                || medianExecutionTimeNanos == 0.0) {
             return 0.0;
         }
 
-        return (double) requestCount * 1_000_000_000.0
-                / totalExecutionTimeNanos;
+        return performanceReport.getRequestCount()
+                * 1_000_000_000.0
+                / medianExecutionTimeNanos;
     }
 }
