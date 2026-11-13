@@ -25,6 +25,9 @@ public final class CacheEngine<K, V> {
     private long missCount;
     private long evictionCount;
 
+    private final boolean detailedTracingEnabled;
+    private final List<CacheEvictionRecord<K, V>> evictionHistory;
+
     public CacheEngine(
             int capacity,
             ReplacementPolicy<K, V> replacementPolicy) {
@@ -55,6 +58,21 @@ public final class CacheEngine<K, V> {
             CacheEventListener<K> eventListener,
             PerformanceMetricsListener performanceMetricsListener) {
 
+        this(
+                capacity,
+                replacementPolicy,
+                eventListener,
+                performanceMetricsListener,
+                false);
+    }
+
+    public CacheEngine(
+            int capacity,
+            ReplacementPolicy<K, V> replacementPolicy,
+            CacheEventListener<K> eventListener,
+            PerformanceMetricsListener performanceMetricsListener,
+            boolean detailedTracingEnabled) {
+
         if (capacity <= 0) {
             throw new IllegalArgumentException(
                     "Cache capacity must be greater than zero");
@@ -62,6 +80,10 @@ public final class CacheEngine<K, V> {
 
         this.capacity = capacity;
         this.storage = new HashMap<>();
+        this.detailedTracingEnabled = detailedTracingEnabled;
+        this.evictionHistory = detailedTracingEnabled
+                ? new ArrayList<>()
+                : List.of();
 
         this.replacementPolicy = Objects.requireNonNull(
                 replacementPolicy,
@@ -124,10 +146,27 @@ public final class CacheEngine<K, V> {
                         "Replacement policy returned an invalid entry");
             }
 
+            CacheEntrySnapshot<K, V> evictedSnapshot = null;
+            ReplacementPolicyType evictionPolicy = null;
+
+            if (detailedTracingEnabled) {
+                evictedSnapshot = snapshotOf(victim);
+                evictionPolicy = replacementPolicy.getType();
+            }
+
             replacementPolicy.onRemove(victim);
             storage.remove(victim.getKey());
 
             evictionCount++;
+
+            if (detailedTracingEnabled) {
+                evictionHistory.add(new CacheEvictionRecord<>(
+                        eventSequence + 1,
+                        evictedSnapshot,
+                        key,
+                        value,
+                        evictionPolicy));
+            }
         }
 
         // Create and store the new entry.
@@ -183,6 +222,44 @@ public final class CacheEngine<K, V> {
                 startNanos);
 
         return Optional.of(entry.getValue());
+    }
+
+    /**
+     * Returns an immutable snapshot ordered by insertion order.
+     * Snapshot creation happens only when requested.
+     */
+    public List<CacheEntrySnapshot<K, V>> getCacheSnapshot() {
+
+        List<CacheEntrySnapshot<K, V>> snapshot =
+                new ArrayList<>(storage.size());
+
+        for (CacheEntry<K, V> entry : storage.values()) {
+            snapshot.add(snapshotOf(entry));
+        }
+
+        snapshot.sort(
+                (first, second) -> Long.compare(
+                        first.insertionOrder(),
+                        second.insertionOrder()));
+
+        return List.copyOf(snapshot);
+    }
+
+    /**
+     * Returns the recorded eviction history.
+     * The result is empty when detailed tracing is disabled.
+     */
+    public List<CacheEvictionRecord<K, V>> getEvictionHistory() {
+        return List.copyOf(evictionHistory);
+    }
+
+    private CacheEntrySnapshot<K, V> snapshotOf(CacheEntry<K, V> entry) {
+        return new CacheEntrySnapshot<>(
+                entry.getKey(),
+                entry.getValue(),
+                entry.getAccessCount(),
+                entry.getInsertionOrder(),
+                entry.getLastAccessOrder());
     }
 
     public boolean containsKey(K key) {

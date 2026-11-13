@@ -2,6 +2,8 @@ package io.github.virajgadhe.cachemorph.adaptive;
 
 import io.github.virajgadhe.cachemorph.cache.CacheEngine;
 import io.github.virajgadhe.cachemorph.cache.CacheEvent;
+import io.github.virajgadhe.cachemorph.cache.CacheEntrySnapshot;
+import io.github.virajgadhe.cachemorph.cache.CacheEvictionRecord;
 import io.github.virajgadhe.cachemorph.cache.ReplacementPolicy;
 import io.github.virajgadhe.cachemorph.cache.ReplacementPolicyType;
 import io.github.virajgadhe.cachemorph.performance.PerformanceAnalyzer;
@@ -11,6 +13,8 @@ import io.github.virajgadhe.cachemorph.workload.WorkloadClassification;
 import io.github.virajgadhe.cachemorph.workload.WorkloadClassifier;
 import io.github.virajgadhe.cachemorph.workload.WorkloadProfile;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -22,6 +26,8 @@ public final class AdaptiveCache<K, V> {
 
     private final CacheEngine<K, V> cacheEngine;
     private final AdaptiveController<K, V> adaptiveController;
+    private final boolean detailedTracingEnabled;
+    private final List<WorkloadProfileHistoryRecord<K>> workloadProfileHistory;
 
     public AdaptiveCache(
             int cacheCapacity,
@@ -41,6 +47,21 @@ public final class AdaptiveCache<K, V> {
             ReplacementPolicy<K, V> initialPolicy,
             AdaptiveControllerConfig controllerConfig) {
 
+        this(
+                cacheCapacity,
+                windowCapacity,
+                initialPolicy,
+                controllerConfig,
+                false);
+    }
+
+    public AdaptiveCache(
+            int cacheCapacity,
+            int windowCapacity,
+            ReplacementPolicy<K, V> initialPolicy,
+            AdaptiveControllerConfig controllerConfig,
+            boolean detailedTracingEnabled) {
+
         Objects.requireNonNull(
                 initialPolicy,
                 "Initial replacement policy cannot be null");
@@ -48,6 +69,11 @@ public final class AdaptiveCache<K, V> {
         Objects.requireNonNull(
                 controllerConfig,
                 "Controller configuration cannot be null");
+
+        this.detailedTracingEnabled = detailedTracingEnabled;
+        this.workloadProfileHistory = detailedTracingEnabled
+                ? new ArrayList<>()
+                : List.of();
 
         this.workloadAnalyzer = new WorkloadAnalyzer<>(windowCapacity);
         this.workloadClassifier = new WorkloadClassifier();
@@ -57,11 +83,13 @@ public final class AdaptiveCache<K, V> {
                 cacheCapacity,
                 initialPolicy,
                 this::handleCacheEvent,
-                performanceAnalyzer);
+                performanceAnalyzer,
+                detailedTracingEnabled);
 
         this.adaptiveController = new AdaptiveController<>(
                 cacheEngine,
-                controllerConfig);
+                controllerConfig,
+                detailedTracingEnabled);
     }
 
     public void put(K key, V value) {
@@ -82,6 +110,22 @@ public final class AdaptiveCache<K, V> {
 
     public ReplacementPolicyType getActivePolicyType() {
         return cacheEngine.getActivePolicyType();
+    }
+
+    public List<CacheEntrySnapshot<K, V>> getCacheSnapshot() {
+        return cacheEngine.getCacheSnapshot();
+    }
+
+    public List<CacheEvictionRecord<K, V>> getEvictionHistory() {
+        return cacheEngine.getEvictionHistory();
+    }
+
+    public List<WorkloadProfileHistoryRecord<K>> getWorkloadProfileHistory() {
+        return List.copyOf(workloadProfileHistory);
+    }
+
+    public List<AdaptiveDecisionRecord> getAdaptiveDecisionHistory() {
+        return adaptiveController.getDecisionHistory();
     }
 
     public WorkloadProfile<K> getCurrentWorkloadProfile() {
@@ -108,6 +152,14 @@ public final class AdaptiveCache<K, V> {
         WorkloadClassification classification =
                 workloadClassifier.classify(profile);
 
-        adaptiveController.evaluate(classification);
+        if (detailedTracingEnabled) {
+            workloadProfileHistory.add(
+                    new WorkloadProfileHistoryRecord<>(
+                            event.sequence(),
+                            profile,
+                            classification));
+        }
+
+        adaptiveController.evaluate(classification, event.sequence());
     }
 }

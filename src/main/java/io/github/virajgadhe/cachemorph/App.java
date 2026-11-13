@@ -87,7 +87,8 @@ public final class App {
                 CACHE_CAPACITY,
                 WINDOW_CAPACITY,
                 new FifoPolicy<>(),
-                new AdaptiveControllerConfig(0.50, 0.50, 3));
+                new AdaptiveControllerConfig(0.50, 0.50, 3),
+                true);
 
         System.out.println("\nProducts in catalogue: " + catalog.size());
         System.out.println("Cache capacity: " + CACHE_CAPACITY);
