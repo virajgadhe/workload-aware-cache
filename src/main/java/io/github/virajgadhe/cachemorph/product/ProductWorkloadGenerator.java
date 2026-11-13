@@ -12,15 +12,28 @@ import java.util.function.IntUnaryOperator;
 
 public final class ProductWorkloadGenerator {
 
+    private static final double DEFAULT_WRITE_PROBABILITY = 0.10;
+
     private final List<Product> products;
     private final Random random;
+    private final double writeProbability;
     private final Set<String> initializedProductIds = new HashSet<>();
 
     public ProductWorkloadGenerator(ProductCatalog catalog, long seed) {
+        this(catalog, seed, DEFAULT_WRITE_PROBABILITY);
+    }
+
+    public ProductWorkloadGenerator(
+            ProductCatalog catalog,
+            long seed,
+            double writeProbability) {
+
         Objects.requireNonNull(catalog, "Product catalogue cannot be null");
+        validateProbability(writeProbability);
 
         this.products = catalog.getProducts();
         this.random = new Random(seed);
+        this.writeProbability = writeProbability;
     }
 
     public List<CacheOperation<String, Product>> uniformAccess(
@@ -115,7 +128,10 @@ public final class ProductWorkloadGenerator {
 
             Product product = products.get(productIndex);
 
-            if (initializedProductIds.add(product.id())) {
+            boolean firstEncounter =
+                    initializedProductIds.add(product.id());
+
+            if (firstEncounter || random.nextDouble() < writeProbability) {
                 operations.add(
                         CacheOperation.put(product.id(), product));
             } else {
@@ -159,7 +175,7 @@ public final class ProductWorkloadGenerator {
                 || probability > 1.0) {
 
             throw new IllegalArgumentException(
-                    "Hot set probability must be between 0.0 and 1.0");
+                    "Probability must be between 0.0 and 1.0");
         }
     }
 }

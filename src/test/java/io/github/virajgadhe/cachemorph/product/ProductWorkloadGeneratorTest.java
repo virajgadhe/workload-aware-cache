@@ -134,9 +134,6 @@ class ProductWorkloadGeneratorTest {
         }
 
         assertEquals(CacheOperation.Type.PUT, operations.get(0).type());
-        assertEquals(
-                CacheOperation.Type.GET,
-                operations.get(catalog.size()).type());
     }
 
     @Test
@@ -192,11 +189,35 @@ class ProductWorkloadGeneratorTest {
 
             if (firstUse) {
                 assertEquals(CacheOperation.Type.PUT, operation.type());
+            }
+
+            if (operation.type() == CacheOperation.Type.PUT) {
                 assertEquals(operation.key(), operation.value().id());
-            } else {
-                assertEquals(CacheOperation.Type.GET, operation.type());
             }
         }
+    }
+
+    @Test
+    void canGenerateExplicitPutUpdatesForPreviouslySeenProducts() {
+
+        ProductWorkloadGenerator generator =
+                new ProductWorkloadGenerator(
+                        ProductCatalog.standard(),
+                        55L,
+                        1.0);
+
+        List<CacheOperation<String, Product>> operations =
+                generator.uniformAccess(100);
+
+        assertTrue(operations.stream()
+                .allMatch(operation -> operation.type() == CacheOperation.Type.PUT));
+
+        long distinctProducts = operations.stream()
+                .map(CacheOperation::key)
+                .distinct()
+                .count();
+
+        assertTrue(distinctProducts < operations.size());
     }
 
     @Test
@@ -247,6 +268,10 @@ class ProductWorkloadGeneratorTest {
         assertThrows(
                 IllegalArgumentException.class,
                 () -> generator.changingWorkload(10, 2, -0.1));
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> new ProductWorkloadGenerator(catalog, 81L, 1.1));
     }
 
     @Test
