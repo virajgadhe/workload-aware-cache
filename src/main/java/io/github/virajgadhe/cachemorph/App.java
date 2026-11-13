@@ -2,50 +2,104 @@ package io.github.virajgadhe.cachemorph;
 
 import io.github.virajgadhe.cachemorph.adaptive.AdaptiveCache;
 import io.github.virajgadhe.cachemorph.adaptive.AdaptiveControllerConfig;
+import io.github.virajgadhe.cachemorph.benchmark.CacheOperation;
+import io.github.virajgadhe.cachemorph.benchmark.PolicyBenchmarkResult;
+import io.github.virajgadhe.cachemorph.benchmark.PolicyBenchmarkRunner;
 import io.github.virajgadhe.cachemorph.cache.FifoPolicy;
 import io.github.virajgadhe.cachemorph.cache.ReplacementPolicyType;
 import io.github.virajgadhe.cachemorph.performance.PerformanceReport;
 import io.github.virajgadhe.cachemorph.performance.PerformanceReportJsonExporter;
+import io.github.virajgadhe.cachemorph.product.Product;
+import io.github.virajgadhe.cachemorph.product.ProductCatalog;
+import io.github.virajgadhe.cachemorph.product.ProductWorkloadGenerator;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 public final class App {
 
     private static final int CACHE_CAPACITY = 16;
     private static final int WINDOW_CAPACITY = 20;
 
+    private static final long WORKLOAD_SEED = 20261113L;
+
+    private static final int UNIFORM_REQUESTS = 160;
+    private static final int HOT_SET_REQUESTS = 160;
+    private static final int SKEWED_REQUESTS = 160;
+    private static final int SEQUENTIAL_REQUESTS = 96;
+    private static final int CHANGING_REQUESTS = 180;
+
+    private static final int HOT_SET_SIZE = 4;
+    private static final double HOT_SET_PROBABILITY = 0.90;
+
     private App() {
     }
 
     public static void main(String[] args) throws IOException {
 
-        System.out.println("========================================");
-        System.out.println("               CacheMorph");
-        System.out.println("========================================");
+        if (isBenchmarkMode(args)) {
+            runBenchmarkMode();
+            return;
+        }
 
-        AdaptiveCache<String, Integer> cache = new AdaptiveCache<>(
+        Path outputPath = resolveDemoReportPath(args);
+        runDemoMode(outputPath);
+    }
+
+    private static boolean isBenchmarkMode(String[] args) {
+        return args.length > 0
+                && ("benchmark".equalsIgnoreCase(args[0])
+                || "--benchmark".equalsIgnoreCase(args[0]));
+    }
+
+    private static Path resolveDemoReportPath(String[] args) {
+
+        Path defaultPath = Path.of("reports", "performance-report.json");
+
+        if (args.length == 0) {
+            return defaultPath;
+        }
+
+        if ("demo".equalsIgnoreCase(args[0])
+                || "--demo".equalsIgnoreCase(args[0])) {
+
+            return args.length > 1 ? Path.of(args[1]) : defaultPath;
+        }
+
+        // Preserve the existing App.main(reportPath) invocation.
+        return Path.of(args[0]);
+    }
+
+    private static void runDemoMode(Path outputPath) throws IOException {
+
+        printBanner("Product-Based Demo");
+
+        ProductCatalog catalog = ProductCatalog.standard();
+        validateCatalogue(catalog);
+
+        List<WorkloadPhase> phases = createWorkloadPhases(catalog);
+
+        AdaptiveCache<String, Product> cache = new AdaptiveCache<>(
                 CACHE_CAPACITY,
                 WINDOW_CAPACITY,
                 new FifoPolicy<>(),
                 new AdaptiveControllerConfig(0.50, 0.50, 3));
 
-        System.out.println("\nInitial policy: FIFO");
+        System.out.println("\nProducts in catalogue: " + catalog.size());
+        System.out.println("Cache capacity: " + CACHE_CAPACITY);
+        System.out.println("Initial policy: " + cache.getActivePolicyType());
+        System.out.println("Workload seed: " + WORKLOAD_SEED);
 
-        runUniformWorkload(cache);
-        runRepeatedKeyWorkload(cache);
-        runSingleKeyWorkload(cache);
-        runNewKeysWorkload(cache);
-        runMissingKeyWorkload(cache);
+        for (WorkloadPhase phase : phases) {
+            runPhase(cache, phase);
+        }
 
         PerformanceReport report = cache.getPerformanceReport();
-
         printFinalReport(report, cache);
-
-        Path outputPath = args.length > 0
-                ? Path.of(args[0])
-                : Path.of("reports", "performance-report.json");
 
         Path parent = outputPath.toAbsolutePath().getParent();
 
@@ -53,7 +107,8 @@ public final class App {
             Files.createDirectories(parent);
         }
 
-        PerformanceReportJsonExporter exporter = new PerformanceReportJsonExporter();
+        PerformanceReportJsonExporter exporter =
+                new PerformanceReportJsonExporter();
 
         exporter.writeTo(outputPath, report);
 
@@ -61,77 +116,165 @@ public final class App {
         System.out.println("\nCacheMorph execution completed.");
     }
 
-    private static void runUniformWorkload(
-            AdaptiveCache<String, Integer> cache) {
+    private static void runBenchmarkMode() {
 
-        System.out.println("\nPhase 1: Uniform workload");
+        printBanner("Benchmark Mode");
 
-        for (int i = 0; i < 20; i++) {
-            executePut(cache, "U" + i, i);
+        ProductCatalog catalog = ProductCatalog.standard();
+        validateCatalogue(catalog);
+
+        List<WorkloadPhase> phases = createWorkloadPhases(catalog);
+
+        List<CacheOperation<String, Product>> trace = phases.stream()
+                .flatMap(phase -> phase.operations().stream())
+                .toList();
+
+        PolicyBenchmarkRunner<String, Product> runner =
+                new PolicyBenchmarkRunner<>(
+                        CACHE_CAPACITY,
+                        WINDOW_CAPACITY);
+
+        Map<PolicyBenchmarkResult.Strategy, PolicyBenchmarkResult> results =
+                runner.benchmark(trace);
+
+        System.out.println("\nProducts in catalogue: " + catalog.size());
+        System.out.println("Cache capacity: " + CACHE_CAPACITY);
+        System.out.println("Initial cache state: empty");
+        System.out.println("Workload seed: " + WORKLOAD_SEED);
+        System.out.println("Trace requests: " + trace.size());
+
+        System.out.println("\nStrategy results");
+        System.out.println("--------------------------------------------------------------------------");
+
+        for (PolicyBenchmarkResult.Strategy strategy : List.of(
+                PolicyBenchmarkResult.Strategy.FIFO,
+                PolicyBenchmarkResult.Strategy.LRU,
+                PolicyBenchmarkResult.Strategy.LFU,
+                PolicyBenchmarkResult.Strategy.ADAPTIVE)) {
+
+            PolicyBenchmarkResult result = results.get(strategy);
+            PerformanceReport report = result.getPerformanceReport();
+
+            System.out.printf(
+                    "%-8s | final=%-4s | requests=%d | hits=%d | misses=%d"
+                            + " | hit ratio=%.2f%% | evictions=%d | switches=%d%n",
+                    strategy,
+                    result.getFinalPolicyType(),
+                    report.getRequestCount(),
+                    report.getHitCount(),
+                    report.getMissCount(),
+                    report.getHitRatio() * 100,
+                    report.getEvictionCount(),
+                    report.getSuccessfulSwitchCount());
+        }
+
+        System.out.println("--------------------------------------------------------------------------");
+        System.out.println("\nAll four strategies replayed the same immutable trace.");
+        System.out.println("Benchmark execution completed.");
+    }
+
+    private static List<WorkloadPhase> createWorkloadPhases(
+            ProductCatalog catalog) {
+
+        ProductWorkloadGenerator generator = new ProductWorkloadGenerator(catalog, WORKLOAD_SEED);
+
+        return List.of(
+                new WorkloadPhase(
+                        "Phase 1: Uniform workload",
+                        generator.uniformAccess(UNIFORM_REQUESTS)),
+
+                new WorkloadPhase(
+                        "Phase 2: Repeated hot set workload",
+                        generator.repeatedHotSet(
+                                HOT_SET_REQUESTS,
+                                HOT_SET_SIZE)),
+
+                new WorkloadPhase(
+                        "Phase 3: Highly skewed workload",
+                        generator.highlySkewed(
+                                SKEWED_REQUESTS,
+                                HOT_SET_SIZE,
+                                HOT_SET_PROBABILITY)),
+
+                new WorkloadPhase(
+                        "Phase 4: Sequential scan workload",
+                        generator.sequentialScan(SEQUENTIAL_REQUESTS)),
+
+                new WorkloadPhase(
+                        "Phase 5: Changing workload",
+                        generator.changingWorkload(
+                                CHANGING_REQUESTS,
+                                HOT_SET_SIZE,
+                                HOT_SET_PROBABILITY)));
+    }
+
+    private static void validateCatalogue(ProductCatalog catalog) {
+        if (catalog.size() <= CACHE_CAPACITY) {
+            throw new IllegalStateException(
+                    "Product catalogue must contain more products than cache capacity");
         }
     }
 
-    private static void runRepeatedKeyWorkload(
-            AdaptiveCache<String, Integer> cache) {
+    private static void runPhase(
+            AdaptiveCache<String, Product> cache,
+            WorkloadPhase phase) {
 
-        System.out.println("\nPhase 2: Repeated access to two keys");
+        long hits = 0;
+        long misses = 0;
+        long puts = 0;
 
-        for (int i = 0; i < 40; i++) {
-            executeGet(cache, i % 2 == 0 ? "U18" : "U19");
+        PerformanceReport reportBefore = cache.getPerformanceReport();
+
+        System.out.println("\n----------------------------------------");
+        System.out.println(phase.name());
+        System.out.println("----------------------------------------");
+
+        for (CacheOperation<String, Product> operation : phase.operations()) {
+
+            ReplacementPolicyType previousPolicy = cache.getActivePolicyType();
+
+            if (operation.type() == CacheOperation.Type.GET) {
+
+                Optional<Product> result = cache.get(operation.key());
+
+                if (result.isPresent()) {
+                    hits++;
+                } else {
+                    misses++;
+                }
+
+            } else {
+
+                cache.put(operation.key(), operation.value());
+                puts++;
+            }
+
+            printPolicyChange(
+                    previousPolicy,
+                    cache.getActivePolicyType());
         }
-    }
 
-    private static void runSingleKeyWorkload(
-            AdaptiveCache<String, Integer> cache) {
+        PerformanceReport phaseReport = cache.getPerformanceReport();
 
-        System.out.println("\nPhase 3: Repeated access to one key");
+        System.out.println("Requests: " + phase.operations().size());
+        System.out.println("PUT operations: " + puts);
+        System.out.println("GET hits: " + hits);
+        System.out.println("GET misses: " + misses);
 
-        for (int i = 0; i < 30; i++) {
-            executeGet(cache, "U19");
-        }
-    }
+        System.out.println(
+                "Evictions this phase: "
+                        + (phaseReport.getEvictionCount()
+                                - reportBefore.getEvictionCount()));
 
-    private static void runNewKeysWorkload(
-            AdaptiveCache<String, Integer> cache) {
+        System.out.println(
+                "Successful switches this phase: "
+                        + (phaseReport.getSuccessfulSwitchCount()
+                                - reportBefore.getSuccessfulSwitchCount()));
 
-        System.out.println("\nPhase 4: New distinct keys");
+        System.out.println(
+                "Cache occupancy: " + cache.size() + "/" + cache.capacity());
 
-        for (int i = 0; i < 40; i++) {
-            executePut(cache, "N" + i, i);
-        }
-    }
-
-    private static void runMissingKeyWorkload(
-            AdaptiveCache<String, Integer> cache) {
-
-        System.out.println("\nPhase 5: Uncached key requests");
-
-        for (int i = 0; i < 20; i++) {
-            executeGet(cache, "M" + i);
-        }
-    }
-
-    private static void executeGet(
-            AdaptiveCache<String, Integer> cache,
-            String key) {
-
-        ReplacementPolicyType previousPolicy = cache.getActivePolicyType();
-
-        cache.get(key);
-
-        printPolicyChange(previousPolicy, cache.getActivePolicyType());
-    }
-
-    private static void executePut(
-            AdaptiveCache<String, Integer> cache,
-            String key,
-            Integer value) {
-
-        ReplacementPolicyType previousPolicy = cache.getActivePolicyType();
-
-        cache.put(key, value);
-
-        printPolicyChange(previousPolicy, cache.getActivePolicyType());
+        System.out.println("Active policy: " + cache.getActivePolicyType());
     }
 
     private static void printPolicyChange(
@@ -149,13 +292,15 @@ public final class App {
 
     private static void printFinalReport(
             PerformanceReport report,
-            AdaptiveCache<String, Integer> cache) {
+            AdaptiveCache<String, Product> cache) {
 
         System.out.println("\n========================================");
         System.out.println("             Final Results");
         System.out.println("========================================");
 
         System.out.println("Total requests: " + report.getRequestCount());
+        System.out.println("GET hits: " + report.getHitCount());
+        System.out.println("GET misses: " + report.getMissCount());
 
         System.out.printf(
                 "Read hit ratio: %.2f%%%n",
@@ -183,5 +328,19 @@ public final class App {
                 "Average switching overhead: "
                         + report.getAverageSuccessfulSwitchingOverheadNanos()
                         + " ns");
+    }
+
+    private static void printBanner(String mode) {
+        System.out.println("========================================");
+        System.out.println("               CacheMorph");
+        System.out.println("             " + mode);
+        System.out.println("========================================");
+    }
+
+    private record WorkloadPhase(
+            String name,
+            List<CacheOperation<String, Product>> operations) {
+
+        private WorkloadPhase{operations=List.copyOf(operations);}
     }
 }
