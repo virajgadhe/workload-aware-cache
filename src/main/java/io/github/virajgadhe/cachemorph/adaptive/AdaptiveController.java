@@ -8,93 +8,309 @@ import io.github.virajgadhe.cachemorph.cache.ReplacementPolicy;
 import io.github.virajgadhe.cachemorph.cache.ReplacementPolicyType;
 import io.github.virajgadhe.cachemorph.workload.WorkloadClassification;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Function;
 
 public final class AdaptiveController<K, V> {
 
     private final CacheEngine<K, V> cacheEngine;
     private final AdaptiveControllerConfig config;
+    private final boolean detailedTracingEnabled;
+    private final List<AdaptiveDecisionRecord> decisionHistory;
+    private final Function<ReplacementPolicyType, ReplacementPolicy<K, V>> policyFactory;
 
     private ReplacementPolicyType pendingPolicy;
     private int consecutiveRecommendations;
+    private long implicitEvaluationSequence;
 
     public AdaptiveController(
             CacheEngine<K, V> cacheEngine,
             AdaptiveControllerConfig config) {
 
-        this.cacheEngine = Objects.requireNonNull(
-                cacheEngine,
-                "Cache engine cannot be null");
-
-        this.config = Objects.requireNonNull(
-                config,
-                "Controller configuration cannot be null");
+        this(cacheEngine, config, false);
     }
 
-    /**
-     * Evaluates the workload and switches policy when the same
-     * alternative policy has been recommended consistently.
-     *
-     * @return the activated policy type when a switch succeeds,
-     *         otherwise an empty Optional
-     */
+    public AdaptiveController(
+            CacheEngine<K, V> cacheEngine,
+            AdaptiveControllerConfig config,
+            boolean detailedTracingEnabled) {
+
+        this(
+                cacheEngine,
+                config,
+                detailedTracingEnabled,
+                AdaptiveController::createPolicy);
+    }
+
+    AdaptiveController(
+            CacheEngine<K, V> cacheEngine,
+            AdaptiveControllerConfig config,
+            boolean detailedTracingEnabled,
+            Function<ReplacementPolicyType, ReplacementPolicy<K, V>> policyFactory) {
+
+        this.cacheEngine = Objects.requireNonNull(
+                cacheEngine, "Cache engine cannot be null");
+
+        this.config = Objects.requireNonNull(
+                config, "Controller configuration cannot be null");
+
+        this.detailedTracingEnabled = detailedTracingEnabled;
+        this.decisionHistory = detailedTracingEnabled
+                ? new ArrayList<>()
+                : List.of();
+
+        this.policyFactory = Objects.requireNonNull(
+                policyFactory, "Policy factory cannot be null");
+    }
+
     public Optional<ReplacementPolicyType> evaluate(
             WorkloadClassification classification) {
+
+        long sequence = detailedTracingEnabled
+                ? ++implicitEvaluationSequence
+                : 0;
+
+        return evaluateInternal(classification, sequence);
+    }
+
+    public Optional<ReplacementPolicyType> evaluate(
+            WorkloadClassification classification,
+            long eventSequence) {
+
+        if (eventSequence <= 0) {
+            throw new IllegalArgumentException("Event sequence must be positive");
+        }
+
+        implicitEvaluationSequence = Math.max(
+                implicitEvaluationSequence,
+                eventSequence);
+
+        return evaluateInternal(classification, eventSequence);
+    }
+
+    public List<AdaptiveDecisionRecord> getDecisionHistory() {
+        return List.copyOf(decisionHistory);
+    }
+
+    private Optional<ReplacementPolicyType> evaluateInternal(
+            WorkloadClassification classification,
+            long eventSequence) {
 
         Objects.requireNonNull(
                 classification,
                 "Workload classification cannot be null");
 
-        Optional<ReplacementPolicyType> candidate = selectCandidatePolicy(classification);
+        ReplacementPolicyType activeBefore =
+                cacheEngine.getActivePolicyType();
+
+        Optional<ReplacementPolicyType> candidate =
+                selectCandidatePolicy(classification);
 
         if (candidate.isEmpty()) {
             resetPendingRecommendation();
+
+            record(
+                    eventSequence,
+                    classification,
+                    Optional.empty(),
+                    0,
+                    AdaptiveDecisionRecord.Action.NO_CANDIDATE,
+                    activeBefore,
+                    activeBefore,
+                    0,
+                    "Workload contains no operation data. No policy candidate was produced; pending recommendation was reset.",
+                    null);
+
             return Optional.empty();
         }
 
-        ReplacementPolicyType recommendedPolicy = candidate.get();
+        ReplacementPolicyType recommended = candidate.orElseThrow();
+        String reason = recommendationReason(classification, recommended);
 
-        ReplacementPolicyType activePolicy = cacheEngine.getActivePolicyType();
-
-        if (recommendedPolicy == activePolicy) {
+        if (recommended == activeBefore) {
             resetPendingRecommendation();
+
+            record(
+                    eventSequence,
+                    classification,
+                    candidate,
+                    0,
+                    AdaptiveDecisionRecord.Action.RETAINED,
+                    activeBefore,
+                    activeBefore,
+                    0,
+                    reason + " The recommended policy is already active; retaining it.",
+                    null);
+
             return Optional.empty();
         }
 
-        updatePendingRecommendation(recommendedPolicy);
+        updatePendingRecommendation(recommended);
+        int confirmationCount = consecutiveRecommendations;
 
-        if (consecutiveRecommendations < config.getRequiredConsecutiveEvaluations()) {
+        if (confirmationCount < config.getRequiredConsecutiveEvaluations()) {
+            record(
+                    eventSequence,
+                    classification,
+                    candidate,
+                    confirmationCount,
+                    AdaptiveDecisionRecord.Action.DEFERRED,
+                    activeBefore,
+                    activeBefore,
+                    0,
+                    reason + " Confirmation " + confirmationCount + " of "
+                            + config.getRequiredConsecutiveEvaluations()
+                            + "; policy switch deferred.",
+                    null);
+
             return Optional.empty();
         }
+
+        long startNanos = detailedTracingEnabled ? System.nanoTime() : 0;
 
         try {
-            cacheEngine.switchPolicy(createPolicy(recommendedPolicy));
+            cacheEngine.switchPolicy(policyFactory.apply(recommended));
+
+            long duration = detailedTracingEnabled
+                    ? System.nanoTime() - startNanos
+                    : 0;
+
+            ReplacementPolicyType activeAfter =
+                    cacheEngine.getActivePolicyType();
+
+            resetPendingRecommendation();
+
+            record(
+                    eventSequence,
+                    classification,
+                    candidate,
+                    confirmationCount,
+                    AdaptiveDecisionRecord.Action.SWITCHED,
+                    activeBefore,
+                    activeAfter,
+                    duration,
+                    reason + " Received " + confirmationCount
+                            + " consecutive recommendations; policy switch succeeded.",
+                    null);
+
+            return Optional.of(recommended);
+
         } catch (RuntimeException exception) {
 
-            // Require fresh confirmation after a failed transition.
+            long duration = detailedTracingEnabled
+                    ? System.nanoTime() - startNanos
+                    : 0;
+
+            ReplacementPolicyType activeAfter =
+                    cacheEngine.getActivePolicyType();
+
             resetPendingRecommendation();
+
+            record(
+                    eventSequence,
+                    classification,
+                    candidate,
+                    confirmationCount,
+                    AdaptiveDecisionRecord.Action.FAILED,
+                    activeBefore,
+                    activeAfter,
+                    duration,
+                    reason + " Policy switch failed: "
+                            + exception.getClass().getSimpleName()
+                            + (exception.getMessage() == null
+                            ? "."
+                            : ": " + exception.getMessage()),
+                    exception);
 
             throw exception;
         }
+    }
 
-        resetPendingRecommendation();
+    private void record(
+            long eventSequence,
+            WorkloadClassification classification,
+            Optional<ReplacementPolicyType> recommended,
+            int confirmationCount,
+            AdaptiveDecisionRecord.Action action,
+            ReplacementPolicyType activeBefore,
+            ReplacementPolicyType activeAfter,
+            long duration,
+            String explanation,
+            RuntimeException failure) {
 
-        return Optional.of(recommendedPolicy);
+        if (!detailedTracingEnabled || eventSequence <= 0) {
+            return;
+        }
+
+        decisionHistory.add(new AdaptiveDecisionRecord(
+                eventSequence,
+                classification,
+                recommended,
+                confirmationCount,
+                action,
+                activeBefore,
+                activeAfter,
+                duration,
+                explanation,
+                Optional.ofNullable(failure)
+                        .map(exception -> exception.getClass().getName()),
+                Optional.ofNullable(failure)
+                        .map(RuntimeException::getMessage)));
+    }
+
+    private String recommendationReason(
+            WorkloadClassification classification,
+            ReplacementPolicyType recommended) {
+
+        double concentration = classification.getFrequencyConcentration();
+        double reuseRate = classification.getReuseRate();
+
+        if (recommended == ReplacementPolicyType.LFU) {
+            return String.format(
+                    Locale.ROOT,
+                    "Frequency concentration %.3f reached LFU threshold %.3f; LFU has priority.",
+                    concentration,
+                    config.getLfuConcentrationThreshold());
+        }
+
+        if (recommended == ReplacementPolicyType.LRU) {
+            return String.format(
+                    Locale.ROOT,
+                    "Concentration %.3f is below LFU threshold %.3f, while reuse rate %.3f reached LRU threshold %.3f.",
+                    concentration,
+                    config.getLfuConcentrationThreshold(),
+                    reuseRate,
+                    config.getLruReuseRateThreshold());
+        }
+
+        return String.format(
+                Locale.ROOT,
+                "Concentration %.3f is below LFU threshold %.3f and reuse rate %.3f is below LRU threshold %.3f.",
+                concentration,
+                config.getLfuConcentrationThreshold(),
+                reuseRate,
+                config.getLruReuseRateThreshold());
     }
 
     private Optional<ReplacementPolicyType> selectCandidatePolicy(
             WorkloadClassification classification) {
 
-        if (classification.getOperationMix() == WorkloadClassification.OperationMix.NO_DATA) {
+        if (classification.getOperationMix()
+                == WorkloadClassification.OperationMix.NO_DATA) {
             return Optional.empty();
         }
 
-        if (classification.getFrequencyConcentration() >= config.getLfuConcentrationThreshold()) {
+        if (classification.getFrequencyConcentration()
+                >= config.getLfuConcentrationThreshold()) {
             return Optional.of(ReplacementPolicyType.LFU);
         }
 
-        if (classification.getReuseRate() >= config.getLruReuseRateThreshold()) {
+        if (classification.getReuseRate()
+                >= config.getLruReuseRateThreshold()) {
             return Optional.of(ReplacementPolicyType.LRU);
         }
 
@@ -117,7 +333,7 @@ public final class AdaptiveController<K, V> {
         consecutiveRecommendations = 0;
     }
 
-    private ReplacementPolicy<K, V> createPolicy(
+    private static <K, V> ReplacementPolicy<K, V> createPolicy(
             ReplacementPolicyType policyType) {
 
         return switch (policyType) {
