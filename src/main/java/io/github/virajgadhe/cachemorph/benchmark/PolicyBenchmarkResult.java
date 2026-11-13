@@ -17,11 +17,13 @@ public final class PolicyBenchmarkResult {
     private final Strategy strategy;
     private final ReplacementPolicyType finalPolicyType;
     private final PerformanceReport performanceReport;
+    private final long totalExecutionTimeNanos;
 
     public PolicyBenchmarkResult(
             Strategy strategy,
             ReplacementPolicyType finalPolicyType,
-            PerformanceReport performanceReport) {
+            PerformanceReport performanceReport,
+            long totalExecutionTimeNanos) {
 
         this.strategy = Objects.requireNonNull(
                 strategy,
@@ -34,6 +36,13 @@ public final class PolicyBenchmarkResult {
         this.performanceReport = Objects.requireNonNull(
                 performanceReport,
                 "Performance report cannot be null");
+
+        if (totalExecutionTimeNanos < 0) {
+            throw new IllegalArgumentException(
+                    "Total execution time cannot be negative");
+        }
+
+        this.totalExecutionTimeNanos = totalExecutionTimeNanos;
     }
 
     public Strategy getStrategy() {
@@ -46,5 +55,21 @@ public final class PolicyBenchmarkResult {
 
     public PerformanceReport getPerformanceReport() {
         return performanceReport;
+    }
+
+    public long getTotalExecutionTimeNanos() {
+        return totalExecutionTimeNanos;
+    }
+
+    public double getThroughputOperationsPerSecond() {
+
+        long requestCount = performanceReport.getRequestCount();
+
+        if (requestCount == 0 || totalExecutionTimeNanos == 0) {
+            return 0.0;
+        }
+
+        return (double) requestCount * 1_000_000_000.0
+                / totalExecutionTimeNanos;
     }
 }

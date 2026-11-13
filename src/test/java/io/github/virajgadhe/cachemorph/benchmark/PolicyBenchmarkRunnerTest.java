@@ -25,11 +25,9 @@ class PolicyBenchmarkRunnerTest {
                 CacheOperation.put("C", 3),
                 CacheOperation.get("C"));
 
-        PolicyBenchmarkRunner<String, Integer> runner =
-                new PolicyBenchmarkRunner<>(2, 3);
+        PolicyBenchmarkRunner<String, Integer> runner = new PolicyBenchmarkRunner<>(2, 3);
 
-        Map<PolicyBenchmarkResult.Strategy, PolicyBenchmarkResult> results =
-                runner.benchmark(trace);
+        Map<PolicyBenchmarkResult.Strategy, PolicyBenchmarkResult> results = runner.benchmark(trace);
 
         assertEquals(
                 EnumSet.allOf(PolicyBenchmarkResult.Strategy.class),
@@ -45,6 +43,24 @@ class PolicyBenchmarkRunnerTest {
             assertEquals(2.0 / 3.0, report.getHitRatio(), 0.000001);
             assertEquals(1, report.getEvictionCount());
             assertEquals(0, report.getFailedSwitchCount());
+
+            long executionTimeNanos = result.getTotalExecutionTimeNanos();
+
+            assertTrue(executionTimeNanos >= 0);
+
+            double expectedThroughput = executionTimeNanos == 0
+                    ? 0.0
+                    : (double) trace.size() * 1_000_000_000.0
+                            / executionTimeNanos;
+
+            assertEquals(
+                    expectedThroughput,
+                    result.getThroughputOperationsPerSecond(),
+                    0.000001);
+
+            assertTrue(
+                    Double.isFinite(
+                            result.getThroughputOperationsPerSecond()));
         }
 
         assertEquals(
@@ -79,8 +95,7 @@ class PolicyBenchmarkRunnerTest {
     @Test
     void adaptivePolicySwitchesOnlyAfterThreeConsecutiveEvaluations() {
 
-        PolicyBenchmarkRunner<String, Integer> runner =
-                new PolicyBenchmarkRunner<>(2, 3);
+        PolicyBenchmarkRunner<String, Integer> runner = new PolicyBenchmarkRunner<>(2, 3);
 
         List<CacheOperation<String, Integer>> fourOperations = List.of(
                 CacheOperation.put("hot", 1),
@@ -138,17 +153,13 @@ class PolicyBenchmarkRunnerTest {
                 CacheOperation.get("B"),
                 CacheOperation.get("C"));
 
-        PolicyBenchmarkRunner<String, Integer> runner =
-                new PolicyBenchmarkRunner<>(2, 3);
+        PolicyBenchmarkRunner<String, Integer> runner = new PolicyBenchmarkRunner<>(2, 3);
 
-        Map<PolicyBenchmarkResult.Strategy, PolicyBenchmarkResult> firstRun =
-                runner.benchmark(trace);
+        Map<PolicyBenchmarkResult.Strategy, PolicyBenchmarkResult> firstRun = runner.benchmark(trace);
 
-        Map<PolicyBenchmarkResult.Strategy, PolicyBenchmarkResult> secondRun =
-                runner.benchmark(trace);
+        Map<PolicyBenchmarkResult.Strategy, PolicyBenchmarkResult> secondRun = runner.benchmark(trace);
 
-        for (PolicyBenchmarkResult.Strategy strategy
-                : PolicyBenchmarkResult.Strategy.values()) {
+        for (PolicyBenchmarkResult.Strategy strategy : PolicyBenchmarkResult.Strategy.values()) {
 
             PolicyBenchmarkResult first = firstRun.get(strategy);
             PolicyBenchmarkResult second = secondRun.get(strategy);
@@ -161,9 +172,11 @@ class PolicyBenchmarkRunnerTest {
             assertEquals(firstReport.getHitCount(), secondReport.getHitCount());
             assertEquals(firstReport.getMissCount(), secondReport.getMissCount());
             assertEquals(firstReport.getEvictionCount(), secondReport.getEvictionCount());
+
             assertEquals(
                     firstReport.getSuccessfulSwitchCount(),
                     secondReport.getSuccessfulSwitchCount());
+
             assertEquals(
                     firstReport.getFailedSwitchCount(),
                     secondReport.getFailedSwitchCount());
@@ -185,16 +198,21 @@ class PolicyBenchmarkRunnerTest {
     @Test
     void acceptsAnEmptyTrace() {
 
-        PolicyBenchmarkRunner<String, Integer> runner =
-                new PolicyBenchmarkRunner<>(2, 3);
+        PolicyBenchmarkRunner<String, Integer> runner = new PolicyBenchmarkRunner<>(2, 3);
 
-        Map<PolicyBenchmarkResult.Strategy, PolicyBenchmarkResult> results =
-                runner.benchmark(List.of());
+        Map<PolicyBenchmarkResult.Strategy, PolicyBenchmarkResult> results = runner.benchmark(List.of());
 
         for (PolicyBenchmarkResult result : results.values()) {
+
             assertEquals(
                     0,
                     result.getPerformanceReport().getRequestCount());
+
+            assertTrue(result.getTotalExecutionTimeNanos() >= 0);
+
+            assertEquals(
+                    0.0,
+                    result.getThroughputOperationsPerSecond());
         }
     }
 }

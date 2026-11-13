@@ -93,14 +93,19 @@ public final class PolicyBenchmarkRunner<K, V> {
                 },
                 performanceAnalyzer);
 
+        long startNanos = System.nanoTime();
+
         replay(trace, cache::get, cache::put);
+
+        long totalExecutionTimeNanos = System.nanoTime() - startNanos;
 
         PerformanceReport report = performanceAnalyzer.getCurrentReport();
 
         return new PolicyBenchmarkResult(
                 strategy,
                 cache.getActivePolicyType(),
-                report);
+                report,
+                totalExecutionTimeNanos);
     }
 
     private PolicyBenchmarkResult runAdaptivePolicy(
@@ -111,12 +116,19 @@ public final class PolicyBenchmarkRunner<K, V> {
                 windowCapacity,
                 new FifoPolicy<>());
 
+        long startNanos = System.nanoTime();
+
         replay(trace, cache::get, cache::put);
+
+        long totalExecutionTimeNanos = System.nanoTime() - startNanos;
+
+        PerformanceReport report = cache.getPerformanceReport();
 
         return new PolicyBenchmarkResult(
                 PolicyBenchmarkResult.Strategy.ADAPTIVE,
                 cache.getActivePolicyType(),
-                cache.getPerformanceReport());
+                report,
+                totalExecutionTimeNanos);
     }
 
     private static <K, V> void replay(
