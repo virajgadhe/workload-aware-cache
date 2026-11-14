@@ -21,8 +21,8 @@ import java.util.function.Consumer;
 
 public final class PolicyBenchmarkRunner<K, V> {
 
-    private static final int WARMUP_ROUNDS = 3;
-    private static final int MEASUREMENT_ROUNDS = 7;
+    static final int WARMUP_ROUNDS = 3;
+    static final int MEASUREMENT_ROUNDS = 7;
 
     private static final List<PolicyBenchmarkResult.Strategy> STRATEGIES =
             List.of(PolicyBenchmarkResult.Strategy.values());

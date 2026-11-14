@@ -2,6 +2,7 @@ package io.github.virajgadhe.cachemorph;
 
 import io.github.virajgadhe.cachemorph.adaptive.AdaptiveCache;
 import io.github.virajgadhe.cachemorph.adaptive.AdaptiveControllerConfig;
+import io.github.virajgadhe.cachemorph.benchmark.BenchmarkResultsJsonExporter;
 import io.github.virajgadhe.cachemorph.benchmark.CacheOperation;
 import io.github.virajgadhe.cachemorph.benchmark.PolicyBenchmarkResult;
 import io.github.virajgadhe.cachemorph.benchmark.PolicyBenchmarkRunner;
@@ -43,7 +44,7 @@ public final class App {
     public static void main(String[] args) throws IOException {
 
         if (isBenchmarkMode(args)) {
-            runBenchmarkMode();
+            runBenchmarkMode(resolveBenchmarkOutputPath(args));
             return;
         }
 
@@ -55,6 +56,17 @@ public final class App {
         return args.length > 0
                 && ("benchmark".equalsIgnoreCase(args[0])
                 || "--benchmark".equalsIgnoreCase(args[0]));
+    }
+
+    private static Path resolveBenchmarkOutputPath(String[] args) {
+
+        Path defaultPath = Path.of("reports", "benchmark-results.json");
+
+        if (args.length > 1) {
+            return Path.of(args[1]);
+        }
+
+        return defaultPath;
     }
 
     private static Path resolveDemoReportPath(String[] args) {
@@ -126,7 +138,7 @@ public final class App {
         System.out.println("\nCacheMorph execution completed.");
     }
 
-    private static void runBenchmarkMode() {
+    private static void runBenchmarkMode(Path outputPath) throws IOException {
 
         printBanner("Benchmark Mode");
 
@@ -146,6 +158,17 @@ public final class App {
 
         Map<PolicyBenchmarkResult.Strategy, PolicyBenchmarkResult> results =
                 runner.benchmark(trace);
+
+        Path parent = outputPath.toAbsolutePath().getParent();
+
+        if (parent != null) {
+            Files.createDirectories(parent);
+        }
+
+        BenchmarkResultsJsonExporter exporter =
+                new BenchmarkResultsJsonExporter();
+
+        exporter.writeTo(outputPath, results, CACHE_CAPACITY);
 
         System.out.println("\nProducts in catalogue: " + catalog.size());
         System.out.println("Cache capacity: " + CACHE_CAPACITY);
@@ -180,6 +203,7 @@ public final class App {
 
         System.out.println("--------------------------------------------------------------------------");
         System.out.println("\nAll four strategies replayed the same immutable trace.");
+        System.out.println("Benchmark results exported to: " + outputPath);
         System.out.println("Benchmark execution completed.");
     }
 
