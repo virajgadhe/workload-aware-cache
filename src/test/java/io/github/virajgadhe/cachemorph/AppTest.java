@@ -102,6 +102,36 @@ class AppTest {
                 1,
                 schemaVersion.intValue(),
                 "Exported report should use schema version 1");
+
+        Path historyPath = tempDir.resolve("demo-history.json");
+
+        assertTrue(
+                Files.exists(historyPath),
+                "Application should export demo history separately");
+
+        JsonNode history = objectMapper.readTree(
+                Files.readString(historyPath, StandardCharsets.UTF_8));
+
+        for (String section : List.of(
+                "schemaVersion",
+                "cacheCapacity",
+                "cacheOccupancy",
+                "activePolicy",
+                "cacheSnapshot",
+                "evictionHistory",
+                "workloadProfileHistory",
+                "adaptiveDecisionHistory")) {
+
+            assertTrue(
+                    history.has(section),
+                    "Demo history should contain " + section);
+        }
+
+        assertEquals(1, history.get("schemaVersion").asInt());
+        assertTrue(history.get("cacheSnapshot").isArray());
+        assertTrue(history.get("evictionHistory").isArray());
+        assertTrue(history.get("workloadProfileHistory").size() > 0);
+        assertTrue(history.get("adaptiveDecisionHistory").size() > 0);
     }
 
     @Test
@@ -110,12 +140,17 @@ class AppTest {
         PrintStream originalOut = System.out;
         ByteArrayOutputStream output = new ByteArrayOutputStream();
 
+        Path benchmarkPath = tempDir.resolve("benchmark-results.json");
+
         try (PrintStream capture = new PrintStream(
                 output, true, StandardCharsets.UTF_8)) {
 
             System.setOut(capture);
 
-            App.main(new String[] { "benchmark" });
+            App.main(new String[] {
+                    "benchmark",
+                    benchmarkPath.toString()
+            });
 
         } finally {
             System.setOut(originalOut);
@@ -144,5 +179,23 @@ class AppTest {
 
         assertTrue(
                 consoleOutput.contains("All four strategies replayed the same immutable trace."));
+
+        assertTrue(
+                consoleOutput.contains("Benchmark results exported to:"));
+
+        assertTrue(Files.exists(benchmarkPath));
+
+        JsonNode benchmark = objectMapper.readTree(
+                Files.readString(benchmarkPath, StandardCharsets.UTF_8));
+
+        assertEquals(1, benchmark.get("schemaVersion").asInt());
+        assertEquals(16, benchmark.get("metadata").get("cacheCapacity").asInt());
+        assertEquals(756, benchmark.get("metadata").get("traceRequestCount").asInt());
+        assertEquals(4, benchmark.get("strategies").size());
+
+        for (JsonNode strategy : benchmark.get("strategies")) {
+            assertEquals(7, strategy.get("timing").get("sampleCount").asInt());
+            assertEquals(756, strategy.get("requestMetrics").get("requestCount").asInt());
+        }
     }
 }

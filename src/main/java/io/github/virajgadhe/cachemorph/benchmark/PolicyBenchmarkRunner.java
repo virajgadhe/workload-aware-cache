@@ -6,9 +6,11 @@ import io.github.virajgadhe.cachemorph.cache.FifoPolicy;
 import io.github.virajgadhe.cachemorph.cache.LfuPolicy;
 import io.github.virajgadhe.cachemorph.cache.LruPolicy;
 import io.github.virajgadhe.cachemorph.cache.ReplacementPolicy;
+import io.github.virajgadhe.cachemorph.cache.ReplacementPolicyType;
 import io.github.virajgadhe.cachemorph.performance.PerformanceAnalyzer;
 import io.github.virajgadhe.cachemorph.performance.PerformanceReport;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.List;
@@ -18,6 +20,12 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 public final class PolicyBenchmarkRunner<K, V> {
+
+    static final int WARMUP_ROUNDS = 3;
+    static final int MEASUREMENT_ROUNDS = 7;
+
+    private static final List<PolicyBenchmarkResult.Strategy> STRATEGIES =
+            List.of(PolicyBenchmarkResult.Strategy.values());
 
     private final int cacheCapacity;
     private final int windowCapacity;
@@ -48,40 +56,92 @@ public final class PolicyBenchmarkRunner<K, V> {
                         operations,
                         "Operations cannot be null"));
 
-        Map<PolicyBenchmarkResult.Strategy, PolicyBenchmarkResult> results = new EnumMap<>(
-                PolicyBenchmarkResult.Strategy.class);
+        // Warm up every strategy using fresh cache instances.
+        for (int round = 0; round < WARMUP_ROUNDS; round++) {
+            for (PolicyBenchmarkResult.Strategy strategy
+                    : strategyOrderForRound(round)) {
+                executeStrategy(trace, strategy);
+            }
+        }
 
-        results.put(
-                PolicyBenchmarkResult.Strategy.FIFO,
-                runFixedPolicy(
-                        trace,
-                        PolicyBenchmarkResult.Strategy.FIFO,
-                        new FifoPolicy<>()));
+        Map<PolicyBenchmarkResult.Strategy, List<BenchmarkRun>> measuredRuns =
+                new EnumMap<>(PolicyBenchmarkResult.Strategy.class);
 
-        results.put(
-                PolicyBenchmarkResult.Strategy.LRU,
-                runFixedPolicy(
-                        trace,
-                        PolicyBenchmarkResult.Strategy.LRU,
-                        new LruPolicy<>()));
+        for (PolicyBenchmarkResult.Strategy strategy : STRATEGIES) {
+            measuredRuns.put(strategy, new ArrayList<>());
+        }
 
-        results.put(
-                PolicyBenchmarkResult.Strategy.LFU,
-                runFixedPolicy(
-                        trace,
-                        PolicyBenchmarkResult.Strategy.LFU,
-                        new LfuPolicy<>()));
+        // Collect independent measurements in rotating strategy order.
+        for (int round = 0; round < MEASUREMENT_ROUNDS; round++) {
+            for (PolicyBenchmarkResult.Strategy strategy
+                    : strategyOrderForRound(WARMUP_ROUNDS + round)) {
 
-        results.put(
-                PolicyBenchmarkResult.Strategy.ADAPTIVE,
-                runAdaptivePolicy(trace));
+                measuredRuns.get(strategy).add(
+                        executeStrategy(trace, strategy));
+            }
+        }
+
+        Map<PolicyBenchmarkResult.Strategy, PolicyBenchmarkResult> results =
+                new EnumMap<>(PolicyBenchmarkResult.Strategy.class);
+
+        for (PolicyBenchmarkResult.Strategy strategy : STRATEGIES) {
+
+            List<BenchmarkRun> runs = measuredRuns.get(strategy);
+
+            BenchmarkTimingSummary timingSummary =
+                    new BenchmarkTimingSummary(
+                            runs.stream()
+                                    .map(BenchmarkRun::executionTimeNanos)
+                                    .toList());
+
+            BenchmarkRun representativeRun =
+                    findRepresentativeRun(runs, timingSummary);
+
+            results.put(
+                    strategy,
+                    new PolicyBenchmarkResult(
+                            strategy,
+                            representativeRun.finalPolicyType(),
+                            representativeRun.performanceReport(),
+                            timingSummary));
+        }
 
         return Collections.unmodifiableMap(results);
     }
 
-    private PolicyBenchmarkResult runFixedPolicy(
+    private List<PolicyBenchmarkResult.Strategy> strategyOrderForRound(
+            int round) {
+
+        int startingIndex = round % STRATEGIES.size();
+
+        List<PolicyBenchmarkResult.Strategy> orderedStrategies =
+                new ArrayList<>(STRATEGIES.size());
+
+        for (int offset = 0; offset < STRATEGIES.size(); offset++) {
+            int index = (startingIndex + offset) % STRATEGIES.size();
+            orderedStrategies.add(STRATEGIES.get(index));
+        }
+
+        return orderedStrategies;
+    }
+
+    private BenchmarkRun executeStrategy(
             List<CacheOperation<K, V>> trace,
-            PolicyBenchmarkResult.Strategy strategy,
+            PolicyBenchmarkResult.Strategy strategy) {
+
+        return switch (strategy) {
+            case FIFO -> runFixedPolicy(
+                    trace, new FifoPolicy<>());
+            case LRU -> runFixedPolicy(
+                    trace, new LruPolicy<>());
+            case LFU -> runFixedPolicy(
+                    trace, new LfuPolicy<>());
+            case ADAPTIVE -> runAdaptivePolicy(trace);
+        };
+    }
+
+    private BenchmarkRun runFixedPolicy(
+            List<CacheOperation<K, V>> trace,
             ReplacementPolicy<K, V> policy) {
 
         PerformanceAnalyzer performanceAnalyzer = new PerformanceAnalyzer();
@@ -93,17 +153,19 @@ public final class PolicyBenchmarkRunner<K, V> {
                 },
                 performanceAnalyzer);
 
+        long startNanos = System.nanoTime();
+
         replay(trace, cache::get, cache::put);
 
-        PerformanceReport report = performanceAnalyzer.getCurrentReport();
+        long executionTimeNanos = System.nanoTime() - startNanos;
 
-        return new PolicyBenchmarkResult(
-                strategy,
+        return new BenchmarkRun(
                 cache.getActivePolicyType(),
-                report);
+                performanceAnalyzer.getCurrentReport(),
+                executionTimeNanos);
     }
 
-    private PolicyBenchmarkResult runAdaptivePolicy(
+    private BenchmarkRun runAdaptivePolicy(
             List<CacheOperation<K, V>> trace) {
 
         AdaptiveCache<K, V> cache = new AdaptiveCache<>(
@@ -111,12 +173,32 @@ public final class PolicyBenchmarkRunner<K, V> {
                 windowCapacity,
                 new FifoPolicy<>());
 
+        long startNanos = System.nanoTime();
+
         replay(trace, cache::get, cache::put);
 
-        return new PolicyBenchmarkResult(
-                PolicyBenchmarkResult.Strategy.ADAPTIVE,
+        long executionTimeNanos = System.nanoTime() - startNanos;
+
+        return new BenchmarkRun(
                 cache.getActivePolicyType(),
-                cache.getPerformanceReport());
+                cache.getPerformanceReport(),
+                executionTimeNanos);
+    }
+
+    private BenchmarkRun findRepresentativeRun(
+            List<BenchmarkRun> runs,
+            BenchmarkTimingSummary timingSummary) {
+
+        double medianExecutionTime =
+                timingSummary.getMedianExecutionTimeNanos();
+
+        return runs.stream()
+                .min((first, second) -> Double.compare(
+                        Math.abs(first.executionTimeNanos()
+                                - medianExecutionTime),
+                        Math.abs(second.executionTimeNanos()
+                                - medianExecutionTime)))
+                .orElseThrow();
     }
 
     private static <K, V> void replay(
@@ -134,5 +216,11 @@ public final class PolicyBenchmarkRunner<K, V> {
                         operation.value());
             }
         }
+    }
+
+    private record BenchmarkRun(
+            ReplacementPolicyType finalPolicyType,
+            PerformanceReport performanceReport,
+            long executionTimeNanos) {
     }
 }

@@ -45,6 +45,39 @@ class PolicyBenchmarkRunnerTest {
             assertEquals(2.0 / 3.0, report.getHitRatio(), 0.000001);
             assertEquals(1, report.getEvictionCount());
             assertEquals(0, report.getFailedSwitchCount());
+
+            BenchmarkTimingSummary timing = result.getTimingSummary();
+
+            assertEquals(7, timing.getSampleCount());
+            assertEquals(7, timing.getExecutionTimeSamplesNanos().size());
+
+            assertTrue(
+                    timing.getExecutionTimeSamplesNanos()
+                            .stream()
+                            .allMatch(sample -> sample >= 0));
+
+            assertTrue(
+                    timing.getMinimumExecutionTimeNanos()
+                            <= timing.getMedianExecutionTimeNanos());
+
+            assertTrue(
+                    timing.getMedianExecutionTimeNanos()
+                            <= timing.getMaximumExecutionTimeNanos());
+
+            double expectedThroughput =
+                    result.getMedianExecutionTimeNanos() == 0.0
+                            ? 0.0
+                            : trace.size() * 1_000_000_000.0
+                                    / result.getMedianExecutionTimeNanos();
+
+            assertEquals(
+                    expectedThroughput,
+                    result.getThroughputOperationsPerSecond(),
+                    0.000001);
+
+            assertTrue(
+                    Double.isFinite(
+                            result.getThroughputOperationsPerSecond()));
         }
 
         assertEquals(
@@ -161,12 +194,17 @@ class PolicyBenchmarkRunnerTest {
             assertEquals(firstReport.getHitCount(), secondReport.getHitCount());
             assertEquals(firstReport.getMissCount(), secondReport.getMissCount());
             assertEquals(firstReport.getEvictionCount(), secondReport.getEvictionCount());
+
             assertEquals(
                     firstReport.getSuccessfulSwitchCount(),
                     secondReport.getSuccessfulSwitchCount());
+
             assertEquals(
                     firstReport.getFailedSwitchCount(),
                     secondReport.getFailedSwitchCount());
+
+            assertEquals(7, first.getTimingSummary().getSampleCount());
+            assertEquals(7, second.getTimingSummary().getSampleCount());
         }
     }
 
@@ -192,9 +230,16 @@ class PolicyBenchmarkRunnerTest {
                 runner.benchmark(List.of());
 
         for (PolicyBenchmarkResult result : results.values()) {
+
             assertEquals(
                     0,
                     result.getPerformanceReport().getRequestCount());
+
+            assertEquals(7, result.getTimingSummary().getSampleCount());
+
+            assertEquals(
+                    0.0,
+                    result.getThroughputOperationsPerSecond());
         }
     }
 }
