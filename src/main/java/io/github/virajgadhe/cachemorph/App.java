@@ -8,6 +8,7 @@ import io.github.virajgadhe.cachemorph.benchmark.PolicyBenchmarkRunner;
 import io.github.virajgadhe.cachemorph.cache.FifoPolicy;
 import io.github.virajgadhe.cachemorph.cache.ReplacementPolicyType;
 import io.github.virajgadhe.cachemorph.performance.PerformanceReport;
+import io.github.virajgadhe.cachemorph.performance.DemoHistoryJsonExporter;
 import io.github.virajgadhe.cachemorph.performance.PerformanceReportJsonExporter;
 import io.github.virajgadhe.cachemorph.product.Product;
 import io.github.virajgadhe.cachemorph.product.ProductCatalog;
@@ -113,7 +114,15 @@ public final class App {
 
         exporter.writeTo(outputPath, report);
 
+        Path historyOutputPath = outputPath.resolveSibling("demo-history.json");
+
+        DemoHistoryJsonExporter historyExporter =
+                new DemoHistoryJsonExporter();
+
+        historyExporter.writeTo(historyOutputPath, cache);
+
         System.out.println("\nJSON report exported to: " + outputPath);
+        System.out.println("Demo history exported to: " + historyOutputPath);
         System.out.println("\nCacheMorph execution completed.");
     }
 

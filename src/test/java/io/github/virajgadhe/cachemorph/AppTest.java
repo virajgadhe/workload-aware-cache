@@ -102,6 +102,36 @@ class AppTest {
                 1,
                 schemaVersion.intValue(),
                 "Exported report should use schema version 1");
+
+        Path historyPath = tempDir.resolve("demo-history.json");
+
+        assertTrue(
+                Files.exists(historyPath),
+                "Application should export demo history separately");
+
+        JsonNode history = objectMapper.readTree(
+                Files.readString(historyPath, StandardCharsets.UTF_8));
+
+        for (String section : List.of(
+                "schemaVersion",
+                "cacheCapacity",
+                "cacheOccupancy",
+                "activePolicy",
+                "cacheSnapshot",
+                "evictionHistory",
+                "workloadProfileHistory",
+                "adaptiveDecisionHistory")) {
+
+            assertTrue(
+                    history.has(section),
+                    "Demo history should contain " + section);
+        }
+
+        assertEquals(1, history.get("schemaVersion").asInt());
+        assertTrue(history.get("cacheSnapshot").isArray());
+        assertTrue(history.get("evictionHistory").isArray());
+        assertTrue(history.get("workloadProfileHistory").size() > 0);
+        assertTrue(history.get("adaptiveDecisionHistory").size() > 0);
     }
 
     @Test
