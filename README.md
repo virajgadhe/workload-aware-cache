@@ -139,8 +139,6 @@ Completed:
 - JSON performance report export.
 - Python dashboard with JSON validation and visualization.
 
-Comparative benchmarking of fixed replacement policies against the adaptive approach remains future work.
-
 ## References
 
 - [Redis – Key Eviction](https://redis.io/docs/latest/develop/reference/eviction/)
