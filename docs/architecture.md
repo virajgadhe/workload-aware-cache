@@ -4,7 +4,9 @@
 
 CacheMorph is a modular, Java-based in-memory caching system designed to adapt its replacement policy to changing data access patterns.
 
-The architecture separates cache management, replacement policies, workload analysis, adaptive decision-making and performance reporting. The Java application handles all cache operations, replacement algorithms and adaptive policy decisions. The Python dashboard consumes the exported JSON report and provides performance visualizations.
+The architecture separates cache management, replacement policies, workload analysis, adaptive decision-making, benchmarking and performance reporting. The Java application handles cache operations, replacement algorithms, adaptive policy decisions and benchmark execution. The Python dashboard consumes the exported JSON reports and provides performance visualizations.
+
+CacheMorph supports two execution paths: adaptive cache execution using a changing workload, and independent benchmarking of fixed and adaptive strategies across a set of deterministic workloads.
 
 ## 2. System Architecture
 
@@ -13,8 +15,8 @@ flowchart TB
     Client["Client Application"] --> API["AdaptiveCache API<br/>get() / put()"]
     API --> Engine["Cache Engine"]
 
-    Engine <--> |"Read / write"| Storage[("Cache Storage")]
-    Engine <--> |"Record access / select victim"| RP["ReplacementPolicy Interface"]
+    Engine <-->|Read / write| Storage[("Cache Storage")]
+    Engine <-->|Record access / select victim| RP["ReplacementPolicy Interface"]
 
     subgraph Policies["Replacement Policy Implementations"]
         FIFO["FIFO"]
@@ -30,24 +32,43 @@ flowchart TB
         Analyzer["Workload Analyzer<br/>Sliding Window"]
         Classifier["Workload Classifier"]
         Controller["Adaptive Controller"]
-
-        Analyzer --> Classifier
-        Classifier --> Controller
+        Analyzer --> Classifier --> Controller
     end
 
     Engine -->|"Cache events"| Analyzer
     Controller -->|"Policy-change request"| Engine
 
     Engine -->|"Request and switch metrics"| Performance["Performance Analyzer"]
-    Performance --> Exporter["JSON Exporter"]
-    Exporter --> Report["Schema-v1 JSON Report"]
-    Report --> Dashboard["Python Streamlit Dashboard"]
+    Performance --> PerfExporter["Performance Report JSON Exporter"]
+    PerfExporter --> PerfReport["performance-report.json<br/>Schema v1"]
+
+    subgraph Evaluation["Workload Evaluation"]
+        Catalog["Workload Catalog<br/>Five deterministic workloads"]
+        Runner["Policy Benchmark Runner"]
+        Catalog --> Runner
+        Runner -->|"FIFO / LRU / LFU / Adaptive"| BenchmarkExporter["Benchmark Results JSON Exporter"]
+        BenchmarkExporter --> CombinedBench["benchmark-results.json"]
+        BenchmarkExporter --> WorkloadReports["Per-workload JSON reports"]
+    end
+
+    Demo["Demo Mode"] --> DemoExporter["Demo History JSON Export"]
+    DemoExporter --> DemoReport["demo-history.json"]
+
+    subgraph DashboardLayer["Visualization"]
+        Dashboard["Python Streamlit Dashboard"]
+    end
+
+    PerfReport --> Dashboard
+    CombinedBench --> Dashboard
+    WorkloadReports --> Dashboard
+    DemoReport --> Dashboard
 ```
 
-The system has two main flows:
+The system has three main flows:
 
-- **Cache operations:** The Cache Engine handles requests, storage and eviction using the active replacement policy.
-- **Policy adaptation:** The Workload Analyzer observes cache events over a sliding window. The Workload Classifier derives workload characteristics, and the Adaptive Controller decides whether a policy change is justified.
+- **Cache operations and policy adaptation:** The Cache Engine handles requests, storage and eviction using the active replacement policy. The Workload Analyzer observes cache events over a sliding window. The Workload Classifier derives workload characteristics, and the Adaptive Controller decides whether a policy change is justified.
+- **Benchmarking and reporting:** The Workload Catalog supplies deterministic access patterns to the Policy Benchmark Runner. The runner evaluates FIFO, LRU, LFU and Adaptive against each workload and exports combined and per-workload benchmark results. Demo execution also produces a demo-history report.
+- **Dashboard visualization:** The Python dashboard loads the generated performance, demo-history and benchmark JSON reports. It validates the input data and presents the recorded results without executing cache operations or making adaptive decisions.
 
 The Cache Engine applies a requested policy change. Existing cache entries are retained when the replacement policy is rebuilt.
 
@@ -67,13 +88,13 @@ The Cache Engine manages cache operations and coordinates storage and eviction.
 
 ### 3.2 Replacement Policies
 
-Replacement policies determine which entry is removed when the cache reaches its capacity. CacheMorph implements three policies:
+Replacement policies determine which entry is removed when the cache reaches its capacity. CacheMorph implements three fixed policies:
 
-| Policy | Eviction Strategy |
-| --- | --- |
-| FIFO | Evicts the earliest inserted entry. |
-| LRU | Evicts the least recently accessed entry. |
-| LFU | Evicts the least frequently accessed entry. |
+| Policy | Eviction Strategy                           |
+| ------ | ------------------------------------------- |
+| FIFO   | Evicts the earliest inserted entry.         |
+| LRU    | Evicts the least recently accessed entry.   |
+| LFU    | Evicts the least frequently accessed entry. |
 
 All policies implement the common `ReplacementPolicy` interface, allowing the Cache Engine to use different strategies without changing its cache-operation interface.
 
@@ -91,12 +112,12 @@ The Adaptive Controller evaluates the classified workload and recommends a repla
 
 The default policy-selection rules are:
 
-| Condition | Recommendation |
-| --- | --- |
-| No workload data is available | No candidate policy |
-| Workload concentration is greater than or equal to the LFU threshold (`0.50`) | LFU |
-| Otherwise, reuse rate is greater than or equal to the LRU threshold (`0.50`) | LRU |
-| Neither threshold is reached | FIFO |
+| Condition                                                                     | Recommendation      |
+| ----------------------------------------------------------------------------- | ------------------- |
+| No workload data is available                                                 | No candidate policy |
+| Workload concentration is greater than or equal to the LFU threshold (`0.50`) | LFU                 |
+| Otherwise, reuse rate is greater than or equal to the LRU threshold (`0.50`)  | LRU                 |
+| Neither threshold is reached                                                  | FIFO                |
 
 LFU has priority when both the concentration and reuse-rate conditions qualify. Operation mix is not used to choose the policy.
 
@@ -118,11 +139,36 @@ Policy-switch metrics separately track successful and failed switch counts and t
 
 Request processing time includes synchronous event-listener processing. Policy-switching overhead is also recorded separately so the cost of policy transitions can be inspected directly.
 
-### 3.6 Dashboard
+### 3.6 Workload Catalog and Benchmark Runner
 
-The Python dashboard uses Streamlit and Plotly to load and validate the exported JSON report and visualize request metrics, policy-switching metrics and workload characteristics.
+The Workload Catalog provides five deterministic workload profiles:
 
-The dashboard consumes report data; it does not execute cache operations, replacement policies or adaptive decisions.
+- Uniform
+- Hot Set
+- Highly Skewed
+- Sequential Scan
+- Changing
+
+The Policy Benchmark Runner evaluates FIFO, LRU, LFU and Adaptive against each workload. Each strategy is evaluated independently using the same workload trace for that workload, with a fresh cache state for the run. This allows the results to be compared without carrying cache contents from one strategy's run into another.
+
+The benchmark runner exports benchmark results as JSON. It produces an overall benchmark-results report and a separate report for each workload under `reports/workload-benchmarks/`.
+
+The benchmark results show how each strategy performs for the tested access pattern. They do not assume that the adaptive strategy will outperform every fixed policy on every workload.
+
+### 3.7 Demo History Export
+
+Demo execution records its run history and exports it as JSON. The dashboard uses this report to present demo activity alongside the performance and benchmark results.
+
+### 3.8 Dashboard
+
+The Python dashboard uses Streamlit and Plotly to load and validate the generated JSON reports. It presents the data in four sections:
+
+- **Overview:** General cache performance and key metrics.
+- **Adaptive Intelligence:** Adaptive policy decisions and switching information.
+- **Workload Analysis:** Workload characteristics and access patterns.
+- **Performance Comparison:** Combined and per-workload benchmark comparisons.
+
+The dashboard consumes report data; it does not execute cache operations, replacement policies, benchmark runs or adaptive decisions. It is read-only with respect to the generated reports and cache implementation.
 
 ## 4. Policy Switching
 
@@ -163,38 +209,85 @@ The Workload Analyzer evaluates cache events over its sliding window. The Adapti
 
 ## 6. Data Flow
 
-The Java application handles cache operations, replacement, workload analysis, adaptive decisions and performance measurement. The JSON exporter writes the report, and the Python dashboard reads that report for visualization.
+The Java application handles cache operations, replacement, workload analysis, adaptive decisions and performance measurement. It also runs deterministic workload benchmarks and exports the resulting reports. The Python dashboard reads the generated JSON files for visualization.
 
 ```text
-Java CacheMorph Application
-          |
-          v
+Adaptive Cache Execution
+
+Cache Engine
+     |
+     +----> Workload Analyzer
+     |             |
+     |             v
+     |      Workload Classifier
+     |             |
+     |             v
+     |      Adaptive Controller
+     |             |
+     |             +----> Cache Engine (policy-change request)
+     |
+     v
 Performance Analyzer
-          |
-          v
-Schema-v1 JSON Report
-          |
-          v
+     |
+     v
+performance-report.json
+
+Workload Benchmark Execution
+
+Workload Catalog
+     |
+     v
+Policy Benchmark Runner
+     |
+     +----> FIFO
+     +----> LRU
+     +----> LFU
+     +----> Adaptive
+     |
+     v
+Benchmark JSON Export
+     |
+     +----> benchmark-results.json
+     +----> reports/workload-benchmarks/*.json
+
+Demo Execution
+
+Demo Mode
+     |
+     v
+Demo History JSON Export
+     |
+     v
+demo-history.json
+
+All generated reports
+     |
+     v
 Python Streamlit Dashboard
-          |
-          v
-Performance and Workload Visualizations
+     |
+     v
+Overview, Adaptive Intelligence,
+Workload Analysis and Performance Comparison
 ```
 
 ## 7. JSON Export Contract
 
-The Java application exports performance reports in JSON format. The JSON report is the interface between the Java application and the Python dashboard.
+JSON reports are the interface between the Java application and the Python dashboard. The application exports separate artifacts for normal performance reporting, demo history and benchmark results.
 
-The schema-v1 report contains four top-level fields:
+### 7.1 Performance Report: Schema v1
+
+The existing performance report uses schema version `1` and contains four top-level fields:
 
 - `schemaVersion`: Version of the report format. The current version is `1`.
 - `requestMetrics`: Cache request statistics and processing-time metrics.
 - `policySwitchMetrics`: Successful and failed policy switches and their switching overhead.
 - `latestWorkloadProfile`: The most recently recorded workload profile, or `null` when no profile is available.
 
-### 7.1 JSON Structure
+The schema-v1 performance report remains the report used for the regular adaptive cache execution. The additional demo and benchmark reports do not replace this report.
 
-The following example illustrates the report structure. Values are illustrative.
+#### JSON Structure
+
+The following example illustrates the performance report structure. Values are illustrative.
 
 ```json
 {
@@ -238,7 +331,23 @@ The following example illustrates the report structure. Values are illustrative.
 }
 ```
 
-### 7.2 Metric Definitions
+### 7.2 Additional JSON Reports
+
+In addition to `performance-report.json`, the application generates:
+
+| Report                                             | Purpose                                                                |
+| -------------------------------------------------- | ---------------------------------------------------------------------- |
+| `demo-history.json`                                | Stores demo run history for the dashboard.                             |
+| `benchmark-results.json`                           | Stores the combined benchmark results used for performance comparison. |
+| `reports/workload-benchmarks/uniform.json`         | Benchmark results for the Uniform workload.                            |
+| `reports/workload-benchmarks/hot-set.json`         | Benchmark results for the Hot Set workload.                            |
+| `reports/workload-benchmarks/highly-skewed.json`   | Benchmark results for the Highly Skewed workload.                      |
+| `reports/workload-benchmarks/sequential-scan.json` | Benchmark results for the Sequential Scan workload.                    |
+| `reports/workload-benchmarks/changing.json`        | Benchmark results for the Changing workload.                           |
+
+The Python report loader validates the supported report structures before the dashboard uses the data. The workload reports allow each access pattern to be inspected separately, while the combined benchmark report provides an overall comparison.
+
+### 7.3 Metric Definitions
 
 - `requestCount`: Total number of cache requests recorded by the Performance Analyzer.
 - `hitCount`: Number of successful GET requests.
@@ -259,28 +368,44 @@ hitCount / (hitCount + missCount)
 
 The workload profile contains the request count, read/write distribution, hit/miss counts, insert/update counts, unique-key count and reuse rate for the latest recorded profile.
 
-### 7.3 Export Behaviour
+### 7.4 Export Behaviour
 
 The `PerformanceReportJsonExporter` converts a `PerformanceReport` into a JSON string or writes it to a UTF-8 encoded file.
 
-The export follows these rules:
+The performance export follows these rules:
 
 - `schemaVersion` identifies the JSON format version. The current version is `1`.
 - Individual cache keys and key-frequency mappings are not exported.
 - `latestWorkloadProfile` is `null` when no workload profile is available.
 - Performance metrics are cumulative, whereas `latestWorkloadProfile` represents the latest recorded profile. Their request counts may differ.
-- The Python report loader validates the report structure and rejects unsupported schema versions.
+- The Python report loader validates the report structure and rejects unsupported schema versions or invalid report data.
+
+The benchmark and demo-history reports are validated separately by the Python dashboard loader.
 
 ## 8. Design Considerations
 
-- **Modularity:** Cache management, replacement policies and adaptive logic remain separate components.
+- **Modularity:** Cache management, replacement policies, adaptive logic and benchmarking remain separate components.
 - **State preservation:** Existing cache entries are retained during policy transitions.
 - **Adaptation stability:** Consecutive identical recommendations reduce unnecessary policy changes.
+- **Comparable evaluation:** Each policy is evaluated independently against the same workload trace for a given workload.
 - **Observable overhead:** Request processing time and policy-switching overhead are recorded as separate metrics.
-- **Report compatibility:** The Java exporter and Python dashboard share the versioned JSON contract.
+- **Report compatibility:** The existing schema-v1 performance report is retained while demo-history and benchmark reports support the expanded dashboard.
+- **Read-only visualization:** The dashboard displays exported data and does not change cache behavior or benchmark results.
 
 ## 9. Project Status
 
-The core Java cache implementation, adaptive policy-selection flow, performance reporting and Python dashboard integration are implemented.
+The core Java cache implementation, adaptive policy-selection flow, performance reporting, workload benchmarking and Python dashboard integration are implemented.
 
-Comparative benchmarking of the adaptive approach against fixed FIFO, LRU and LFU policies remains future work.
+Completed:
+
+- FIFO, LRU and LFU replacement policies.
+- Cache engine and policy switching with cache-state preservation.
+- Sliding-window workload analysis and workload classification.
+- Adaptive policy controller with consecutive-recommendation checks.
+- Performance measurement and policy-switching overhead tracking.
+- JSON performance report export using the existing schema-v1 contract.
+- Demo-history JSON export and validation.
+- Five deterministic workload profiles.
+- Independent benchmarking of FIFO, LRU, LFU and Adaptive across all five workloads.
+- Combined and per-workload benchmark JSON reports.
+- Four-section Streamlit dashboard with JSON validation and visualization.
