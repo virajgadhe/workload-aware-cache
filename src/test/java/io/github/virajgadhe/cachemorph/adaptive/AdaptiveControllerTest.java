@@ -2,7 +2,6 @@ package io.github.virajgadhe.cachemorph.adaptive;
 
 import io.github.virajgadhe.cachemorph.cache.CacheEngine;
 import io.github.virajgadhe.cachemorph.cache.FifoPolicy;
-import io.github.virajgadhe.cachemorph.cache.LfuPolicy;
 import io.github.virajgadhe.cachemorph.cache.LruPolicy;
 import io.github.virajgadhe.cachemorph.cache.ReplacementPolicyType;
 import io.github.virajgadhe.cachemorph.workload.WorkloadClassification;
