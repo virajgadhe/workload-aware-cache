@@ -43,6 +43,14 @@ public final class App {
 
     public static void main(String[] args) throws IOException {
 
+        if (isWorkloadBenchmarkMode(args)) {
+            Path outputDirectory = args.length > 1
+                    ? Path.of(args[1])
+                    : Path.of("reports", "workload-benchmarks");
+            runWorkloadBenchmarkMode(outputDirectory);
+            return;
+        }
+
         if (isBenchmarkMode(args)) {
             runBenchmarkMode(resolveBenchmarkOutputPath(args));
             return;
@@ -56,6 +64,12 @@ public final class App {
         return args.length > 0
                 && ("benchmark".equalsIgnoreCase(args[0])
                 || "--benchmark".equalsIgnoreCase(args[0]));
+    }
+
+    private static boolean isWorkloadBenchmarkMode(String[] args) {
+        return args.length > 0
+                && ("benchmark-workloads".equalsIgnoreCase(args[0])
+                || "--benchmark-workloads".equalsIgnoreCase(args[0]));
     }
 
     private static Path resolveBenchmarkOutputPath(String[] args) {
@@ -138,6 +152,69 @@ public final class App {
         System.out.println("\nCacheMorph execution completed.");
     }
 
+    private static void runWorkloadBenchmarkMode(
+            Path outputDirectory) throws IOException {
+
+        printBanner("Per-Workload Benchmark Mode");
+
+        ProductCatalog catalog = ProductCatalog.standard();
+        validateCatalogue(catalog);
+
+        List<WorkloadPhase> phases = createWorkloadPhases(catalog);
+
+        PolicyBenchmarkRunner<String, Product> runner =
+                new PolicyBenchmarkRunner<>(
+                        CACHE_CAPACITY,
+                        WINDOW_CAPACITY);
+
+        BenchmarkResultsJsonExporter exporter =
+                new BenchmarkResultsJsonExporter();
+
+        Files.createDirectories(outputDirectory);
+
+        System.out.println("Products in catalogue: " + catalog.size());
+        System.out.println("Cache capacity: " + CACHE_CAPACITY);
+        System.out.println("Initial cache state: empty");
+        System.out.println("Workload seed: " + WORKLOAD_SEED);
+
+        for (WorkloadPhase phase : phases) {
+            Map<PolicyBenchmarkResult.Strategy, PolicyBenchmarkResult> results =
+                    runner.benchmark(phase.operations());
+
+            Path outputPath = outputDirectory.resolve(
+                    phase.id() + ".json");
+
+            exporter.writeTo(outputPath, results, CACHE_CAPACITY);
+
+            System.out.println("\n" + phase.name());
+            System.out.println("Requests: " + phase.operations().size());
+
+            for (PolicyBenchmarkResult.Strategy strategy
+                    : PolicyBenchmarkResult.Strategy.values()) {
+
+                PolicyBenchmarkResult result = results.get(strategy);
+                PerformanceReport report = result.getPerformanceReport();
+
+                System.out.printf(
+                        "%-8s | hits=%d | misses=%d | hit ratio=%.2f%%"
+                                + " | evictions=%d | median=%s%n",
+                        strategy,
+                        report.getHitCount(),
+                        report.getMissCount(),
+                        report.getHitRatio() * 100,
+                        report.getEvictionCount(),
+                        result.getMedianExecutionTimeNanos());
+            }
+
+            System.out.println("Exported: " + outputPath);
+        }
+
+        System.out.println(
+                "\nAll workload benchmarks completed. "
+                        + "Each strategy used a fresh cache and the same "
+                        + "trace within each workload.");
+    }
+
     private static void runBenchmarkMode(Path outputPath) throws IOException {
 
         printBanner("Benchmark Mode");
@@ -214,16 +291,19 @@ public final class App {
 
         return List.of(
                 new WorkloadPhase(
+                        "uniform",
                         "Phase 1: Uniform workload",
                         generator.uniformAccess(UNIFORM_REQUESTS)),
 
                 new WorkloadPhase(
+                        "hot-set",
                         "Phase 2: Repeated hot set workload",
                         generator.repeatedHotSet(
                                 HOT_SET_REQUESTS,
                                 HOT_SET_SIZE)),
 
                 new WorkloadPhase(
+                        "highly-skewed",
                         "Phase 3: Highly skewed workload",
                         generator.highlySkewed(
                                 SKEWED_REQUESTS,
@@ -231,10 +311,12 @@ public final class App {
                                 HOT_SET_PROBABILITY)),
 
                 new WorkloadPhase(
+                        "sequential-scan",
                         "Phase 4: Sequential scan workload",
                         generator.sequentialScan(SEQUENTIAL_REQUESTS)),
 
                 new WorkloadPhase(
+                        "changing",
                         "Phase 5: Changing workload",
                         generator.changingWorkload(
                                 CHANGING_REQUESTS,
@@ -372,6 +454,7 @@ public final class App {
     }
 
     private record WorkloadPhase(
+            String id,
             String name,
             List<CacheOperation<String, Product>> operations) {
 

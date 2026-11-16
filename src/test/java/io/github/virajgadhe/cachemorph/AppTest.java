@@ -198,4 +198,107 @@ class AppTest {
             assertEquals(756, strategy.get("requestMetrics").get("requestCount").asInt());
         }
     }
+
+    @Test
+    void workloadBenchmarkModeExportsAllFiveWorkloadReports()
+            throws IOException {
+
+        PrintStream originalOut = System.out;
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+
+        Path outputDirectory = tempDir.resolve("workload-benchmarks");
+
+        try (PrintStream capture = new PrintStream(
+                output, true, StandardCharsets.UTF_8)) {
+
+            System.setOut(capture);
+
+            App.main(new String[] {
+                    "benchmark-workloads",
+                    outputDirectory.toString()
+            });
+
+        } finally {
+            System.setOut(originalOut);
+        }
+
+        String consoleOutput = output.toString(StandardCharsets.UTF_8);
+
+        assertTrue(consoleOutput.contains("Per-Workload Benchmark Mode"));
+        assertTrue(consoleOutput.contains("All workload benchmarks completed."));
+
+        List<String> workloadIds = List.of(
+                "uniform",
+                "hot-set",
+                "highly-skewed",
+                "sequential-scan",
+                "changing"
+        );
+
+        List<Integer> requestCounts = List.of(160, 160, 160, 96, 180);
+
+        List<String> expectedStrategies = List.of(
+                "FIFO", "LRU", "LFU", "ADAPTIVE"
+        );
+
+        for (int index = 0; index < workloadIds.size(); index++) {
+            String workload = workloadIds.get(index);
+            int expectedRequests = requestCounts.get(index);
+
+            Path reportPath = outputDirectory.resolve(workload + ".json");
+
+            assertTrue(
+                    Files.exists(reportPath),
+                    "Missing benchmark report for " + workload
+            );
+
+            JsonNode benchmark = objectMapper.readTree(
+                    Files.readString(reportPath, StandardCharsets.UTF_8)
+            );
+
+            assertEquals(1, benchmark.get("schemaVersion").asInt());
+
+            JsonNode metadata = benchmark.get("metadata");
+
+            assertEquals(16, metadata.get("cacheCapacity").asInt());
+            assertEquals(
+                    expectedRequests,
+                    metadata.get("traceRequestCount").asInt()
+            );
+            assertEquals("EMPTY", metadata.get("initialCacheState").asText());
+            assertTrue(
+                    metadata.get("identicalTraceForAllStrategies").asBoolean()
+            );
+            assertEquals(3, metadata.get("warmupRounds").asInt());
+            assertEquals(7, metadata.get("measurementRounds").asInt());
+
+            JsonNode strategies = benchmark.get("strategies");
+
+            assertEquals(4, strategies.size());
+
+            for (int strategyIndex = 0;
+                    strategyIndex < expectedStrategies.size();
+                    strategyIndex++) {
+
+                JsonNode strategy = strategies.get(strategyIndex);
+
+                assertEquals(
+                        expectedStrategies.get(strategyIndex),
+                        strategy.get("strategy").asText()
+                );
+
+                assertEquals(
+                        expectedRequests,
+                        strategy.get("requestMetrics")
+                                .get("requestCount").asInt()
+                );
+
+                assertEquals(
+                        7,
+                        strategy.get("timing").get("sampleCount").asInt()
+                );
+            }
+        }
+    }
+
 }
