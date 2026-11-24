@@ -15,9 +15,8 @@ public final class ProductWorkloadGenerator {
     private static final double DEFAULT_WRITE_PROBABILITY = 0.10;
 
     private final List<Product> products;
-    private final Random random;
+    private final long seed;
     private final double writeProbability;
-    private final Set<String> initializedProductIds = new HashSet<>();
 
     public ProductWorkloadGenerator(ProductCatalog catalog, long seed) {
         this(catalog, seed, DEFAULT_WRITE_PROBABILITY);
@@ -32,30 +31,24 @@ public final class ProductWorkloadGenerator {
         validateProbability(writeProbability);
 
         this.products = catalog.getProducts();
-        this.random = new Random(seed);
+        this.seed = seed;
         this.writeProbability = writeProbability;
     }
 
     public List<CacheOperation<String, Product>> uniformAccess(
             int operationCount) {
 
-        validateOperationCount(operationCount);
-
-        return generate(
-                operationCount,
-                index -> random.nextInt(products.size()));
+        return uniformAccess(operationCount, new GenerationState(seed));
     }
 
     public List<CacheOperation<String, Product>> repeatedHotSet(
             int operationCount,
             int hotSetSize) {
 
-        validateOperationCount(operationCount);
-        validateHotSetSize(hotSetSize);
-
-        return generate(
+        return repeatedHotSet(
                 operationCount,
-                index -> random.nextInt(hotSetSize));
+                hotSetSize,
+                new GenerationState(seed));
     }
 
     public List<CacheOperation<String, Product>> highlySkewed(
@@ -63,29 +56,156 @@ public final class ProductWorkloadGenerator {
             int hotSetSize,
             double hotSetProbability) {
 
-        validateOperationCount(operationCount);
-        validateHotSetSize(hotSetSize);
-        validateProbability(hotSetProbability);
-
-        return generate(
+        return highlySkewed(
                 operationCount,
-                index -> chooseSkewedProduct(hotSetSize, hotSetProbability));
+                hotSetSize,
+                hotSetProbability,
+                new GenerationState(seed));
     }
 
     public List<CacheOperation<String, Product>> sequentialScan(
             int operationCount) {
 
-        validateOperationCount(operationCount);
-
-        return generate(
-                operationCount,
-                index -> index % products.size());
+        return sequentialScan(operationCount, new GenerationState(seed));
     }
 
     public List<CacheOperation<String, Product>> changingWorkload(
             int operationCount,
             int hotSetSize,
             double hotSetProbability) {
+
+        return changingWorkload(
+                operationCount,
+                hotSetSize,
+                hotSetProbability,
+                new GenerationState(seed));
+    }
+
+    public WorkloadSequence newWorkloadSequence() {
+        return new WorkloadSequence();
+    }
+
+    public final class WorkloadSequence {
+
+        private final GenerationState state;
+
+        private WorkloadSequence() {
+            this.state = new GenerationState(seed);
+        }
+
+        public List<CacheOperation<String, Product>> uniformAccess(
+                int operationCount) {
+
+            return ProductWorkloadGenerator.this.uniformAccess(
+                    operationCount,
+                    state);
+        }
+
+        public List<CacheOperation<String, Product>> repeatedHotSet(
+                int operationCount,
+                int hotSetSize) {
+
+            return ProductWorkloadGenerator.this.repeatedHotSet(
+                    operationCount,
+                    hotSetSize,
+                    state);
+        }
+
+        public List<CacheOperation<String, Product>> highlySkewed(
+                int operationCount,
+                int hotSetSize,
+                double hotSetProbability) {
+
+            return ProductWorkloadGenerator.this.highlySkewed(
+                    operationCount,
+                    hotSetSize,
+                    hotSetProbability,
+                    state);
+        }
+
+        public List<CacheOperation<String, Product>> sequentialScan(
+                int operationCount) {
+
+            return ProductWorkloadGenerator.this.sequentialScan(
+                    operationCount,
+                    state);
+        }
+
+        public List<CacheOperation<String, Product>> changingWorkload(
+                int operationCount,
+                int hotSetSize,
+                double hotSetProbability) {
+
+            return ProductWorkloadGenerator.this.changingWorkload(
+                    operationCount,
+                    hotSetSize,
+                    hotSetProbability,
+                    state);
+        }
+    }
+
+    private List<CacheOperation<String, Product>> uniformAccess(
+            int operationCount,
+            GenerationState state) {
+
+        validateOperationCount(operationCount);
+
+        return generate(
+                operationCount,
+                index -> state.random.nextInt(products.size()),
+                state);
+    }
+
+    private List<CacheOperation<String, Product>> repeatedHotSet(
+            int operationCount,
+            int hotSetSize,
+            GenerationState state) {
+
+        validateOperationCount(operationCount);
+        validateHotSetSize(hotSetSize);
+
+        return generate(
+                operationCount,
+                index -> state.random.nextInt(hotSetSize),
+                state);
+    }
+
+    private List<CacheOperation<String, Product>> highlySkewed(
+            int operationCount,
+            int hotSetSize,
+            double hotSetProbability,
+            GenerationState state) {
+
+        validateOperationCount(operationCount);
+        validateHotSetSize(hotSetSize);
+        validateProbability(hotSetProbability);
+
+        return generate(
+                operationCount,
+                index -> chooseSkewedProduct(
+                        hotSetSize,
+                        hotSetProbability,
+                        state),
+                state);
+    }
+
+    private List<CacheOperation<String, Product>> sequentialScan(
+            int operationCount,
+            GenerationState state) {
+
+        validateOperationCount(operationCount);
+
+        return generate(
+                operationCount,
+                index -> index % products.size(),
+                state);
+    }
+
+    private List<CacheOperation<String, Product>> changingWorkload(
+            int operationCount,
+            int hotSetSize,
+            double hotSetProbability,
+            GenerationState state) {
 
         validateOperationCount(operationCount);
         validateHotSetSize(hotSetSize);
@@ -97,22 +217,24 @@ public final class ProductWorkloadGenerator {
         return generate(operationCount, index -> {
 
             if (index < uniformPhaseEnd) {
-                return random.nextInt(products.size());
+                return state.random.nextInt(products.size());
             }
 
             if (index < skewedPhaseEnd) {
                 return chooseSkewedProduct(
                         hotSetSize,
-                        hotSetProbability);
+                        hotSetProbability,
+                        state);
             }
 
             return (index - skewedPhaseEnd) % products.size();
-        });
+        }, state);
     }
 
     private List<CacheOperation<String, Product>> generate(
             int operationCount,
-            IntUnaryOperator productIndexSelector) {
+            IntUnaryOperator productIndexSelector,
+            GenerationState state) {
 
         List<CacheOperation<String, Product>> operations =
                 new ArrayList<>(operationCount);
@@ -129,9 +251,10 @@ public final class ProductWorkloadGenerator {
             Product product = products.get(productIndex);
 
             boolean firstEncounter =
-                    initializedProductIds.add(product.id());
+                    state.initializedProductIds.add(product.id());
 
-            if (firstEncounter || random.nextDouble() < writeProbability) {
+            if (firstEncounter
+                    || state.random.nextDouble() < writeProbability) {
                 operations.add(
                         CacheOperation.put(product.id(), product));
             } else {
@@ -145,14 +268,15 @@ public final class ProductWorkloadGenerator {
 
     private int chooseSkewedProduct(
             int hotSetSize,
-            double hotSetProbability) {
+            double hotSetProbability,
+            GenerationState state) {
 
-        if (random.nextDouble() < hotSetProbability) {
-            return random.nextInt(hotSetSize);
+        if (state.random.nextDouble() < hotSetProbability) {
+            return state.random.nextInt(hotSetSize);
         }
 
         return hotSetSize
-                + random.nextInt(products.size() - hotSetSize);
+                + state.random.nextInt(products.size() - hotSetSize);
     }
 
     private void validateOperationCount(int operationCount) {
@@ -176,6 +300,16 @@ public final class ProductWorkloadGenerator {
 
             throw new IllegalArgumentException(
                     "Probability must be between 0.0 and 1.0");
+        }
+    }
+
+    private static final class GenerationState {
+
+        private final Random random;
+        private final Set<String> initializedProductIds = new HashSet<>();
+
+        private GenerationState(long seed) {
+            this.random = new Random(seed);
         }
     }
 }

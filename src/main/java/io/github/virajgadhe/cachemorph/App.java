@@ -37,6 +37,7 @@ public final class App {
 
     private static final int HOT_SET_SIZE = 4;
     private static final double HOT_SET_PROBABILITY = 0.90;
+    private static final double SKEWED_HOT_SET_PROBABILITY = 0.80;
 
     private App() {
     }
@@ -108,7 +109,7 @@ public final class App {
         ProductCatalog catalog = ProductCatalog.standard();
         validateCatalogue(catalog);
 
-        List<WorkloadPhase> phases = createWorkloadPhases(catalog);
+        List<WorkloadPhase> phases = createContinuousWorkloadPhases(catalog);
 
         AdaptiveCache<String, Product> cache = new AdaptiveCache<>(
                 CACHE_CAPACITY,
@@ -160,7 +161,7 @@ public final class App {
         ProductCatalog catalog = ProductCatalog.standard();
         validateCatalogue(catalog);
 
-        List<WorkloadPhase> phases = createWorkloadPhases(catalog);
+        List<WorkloadPhase> phases = createIndependentWorkloadPhases(catalog);
 
         PolicyBenchmarkRunner<String, Product> runner =
                 new PolicyBenchmarkRunner<>(
@@ -222,7 +223,7 @@ public final class App {
         ProductCatalog catalog = ProductCatalog.standard();
         validateCatalogue(catalog);
 
-        List<WorkloadPhase> phases = createWorkloadPhases(catalog);
+        List<WorkloadPhase> phases = createContinuousWorkloadPhases(catalog);
 
         List<CacheOperation<String, Product>> trace = phases.stream()
                 .flatMap(phase -> phase.operations().stream())
@@ -284,10 +285,11 @@ public final class App {
         System.out.println("Benchmark execution completed.");
     }
 
-    private static List<WorkloadPhase> createWorkloadPhases(
+    private static List<WorkloadPhase> createIndependentWorkloadPhases(
             ProductCatalog catalog) {
 
-        ProductWorkloadGenerator generator = new ProductWorkloadGenerator(catalog, WORKLOAD_SEED);
+        ProductWorkloadGenerator generator =
+                new ProductWorkloadGenerator(catalog, WORKLOAD_SEED);
 
         return List.of(
                 new WorkloadPhase(
@@ -308,7 +310,7 @@ public final class App {
                         generator.highlySkewed(
                                 SKEWED_REQUESTS,
                                 HOT_SET_SIZE,
-                                HOT_SET_PROBABILITY)),
+                                SKEWED_HOT_SET_PROBABILITY)),
 
                 new WorkloadPhase(
                         "sequential-scan",
@@ -319,6 +321,48 @@ public final class App {
                         "changing",
                         "Phase 5: Changing workload",
                         generator.changingWorkload(
+                                CHANGING_REQUESTS,
+                                HOT_SET_SIZE,
+                                HOT_SET_PROBABILITY)));
+    }
+
+    private static List<WorkloadPhase> createContinuousWorkloadPhases(
+            ProductCatalog catalog) {
+
+        ProductWorkloadGenerator.WorkloadSequence sequence =
+                new ProductWorkloadGenerator(catalog, WORKLOAD_SEED)
+                        .newWorkloadSequence();
+
+        return List.of(
+                new WorkloadPhase(
+                        "uniform",
+                        "Phase 1: Uniform workload",
+                        sequence.uniformAccess(UNIFORM_REQUESTS)),
+
+                new WorkloadPhase(
+                        "hot-set",
+                        "Phase 2: Repeated hot set workload",
+                        sequence.repeatedHotSet(
+                                HOT_SET_REQUESTS,
+                                HOT_SET_SIZE)),
+
+                new WorkloadPhase(
+                        "highly-skewed",
+                        "Phase 3: Highly skewed workload",
+                        sequence.highlySkewed(
+                                SKEWED_REQUESTS,
+                                HOT_SET_SIZE,
+                                SKEWED_HOT_SET_PROBABILITY)),
+
+                new WorkloadPhase(
+                        "sequential-scan",
+                        "Phase 4: Sequential scan workload",
+                        sequence.sequentialScan(SEQUENTIAL_REQUESTS)),
+
+                new WorkloadPhase(
+                        "changing",
+                        "Phase 5: Changing workload",
+                        sequence.changingWorkload(
                                 CHANGING_REQUESTS,
                                 HOT_SET_SIZE,
                                 HOT_SET_PROBABILITY)));

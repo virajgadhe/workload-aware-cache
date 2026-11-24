@@ -2,6 +2,9 @@ package io.github.virajgadhe.cachemorph.benchmark;
 
 import io.github.virajgadhe.cachemorph.cache.ReplacementPolicyType;
 import io.github.virajgadhe.cachemorph.performance.PerformanceReport;
+import io.github.virajgadhe.cachemorph.product.Product;
+import io.github.virajgadhe.cachemorph.product.ProductCatalog;
+import io.github.virajgadhe.cachemorph.product.ProductWorkloadGenerator;
 import org.junit.jupiter.api.Test;
 
 import java.util.EnumSet;
@@ -205,6 +208,43 @@ class PolicyBenchmarkRunnerTest {
 
             assertEquals(7, first.getTimingSummary().getSampleCount());
             assertEquals(7, second.getTimingSummary().getSampleCount());
+        }
+    }
+
+    @Test
+    void independentGeneratedWorkloadsCreateEvictionPressureWhereIntended() {
+
+        ProductCatalog catalog = ProductCatalog.standard();
+
+        ProductWorkloadGenerator generator =
+                new ProductWorkloadGenerator(catalog, 20261113L);
+
+        PolicyBenchmarkRunner<String, Product> runner =
+                new PolicyBenchmarkRunner<>(16, 20);
+
+        Map<PolicyBenchmarkResult.Strategy, PolicyBenchmarkResult> hotSetResults =
+                runner.benchmark(generator.repeatedHotSet(160, 4));
+
+        for (PolicyBenchmarkResult result : hotSetResults.values()) {
+            assertEquals(
+                    0,
+                    result.getPerformanceReport().getEvictionCount());
+        }
+
+        Map<PolicyBenchmarkResult.Strategy, PolicyBenchmarkResult> skewedResults =
+                runner.benchmark(generator.highlySkewed(160, 4, 0.80));
+
+        for (PolicyBenchmarkResult result : skewedResults.values()) {
+            assertTrue(
+                    result.getPerformanceReport().getEvictionCount() > 0);
+        }
+
+        Map<PolicyBenchmarkResult.Strategy, PolicyBenchmarkResult> scanResults =
+                runner.benchmark(generator.sequentialScan(96));
+
+        for (PolicyBenchmarkResult result : scanResults.values()) {
+            assertTrue(
+                    result.getPerformanceReport().getEvictionCount() > 0);
         }
     }
 
