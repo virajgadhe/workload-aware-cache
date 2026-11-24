@@ -43,6 +43,125 @@ class ProductWorkloadGeneratorTest {
     }
 
     @Test
+    void independentWorkloadsDoNotDependOnExecutionOrder() {
+
+        ProductCatalog catalog = ProductCatalog.standard();
+
+        ProductWorkloadGenerator first =
+                new ProductWorkloadGenerator(catalog, 123L);
+
+        List<CacheOperation<String, Product>> uniform =
+                first.uniformAccess(80);
+
+        List<CacheOperation<String, Product>> hotSet =
+                first.repeatedHotSet(80, 4);
+
+        List<CacheOperation<String, Product>> skewed =
+                first.highlySkewed(80, 4, 0.85);
+
+        List<CacheOperation<String, Product>> sequential =
+                first.sequentialScan(80);
+
+        List<CacheOperation<String, Product>> changing =
+                first.changingWorkload(90, 4, 0.85);
+
+        ProductWorkloadGenerator second =
+                new ProductWorkloadGenerator(catalog, 123L);
+
+        assertEquals(
+                changing,
+                second.changingWorkload(90, 4, 0.85));
+
+        assertEquals(
+                sequential,
+                second.sequentialScan(80));
+
+        assertEquals(
+                skewed,
+                second.highlySkewed(80, 4, 0.85));
+
+        assertEquals(
+                hotSet,
+                second.repeatedHotSet(80, 4));
+
+        assertEquals(
+                uniform,
+                second.uniformAccess(80));
+
+        assertEquals(uniform, first.uniformAccess(80));
+        assertEquals(hotSet, first.repeatedHotSet(80, 4));
+        assertEquals(skewed, first.highlySkewed(80, 4, 0.85));
+        assertEquals(sequential, first.sequentialScan(80));
+        assertEquals(changing, first.changingWorkload(90, 4, 0.85));
+    }
+
+    @Test
+    void independentGenerationResetsFirstUseTrackingBetweenWorkloads() {
+
+        ProductCatalog catalog = ProductCatalog.standard();
+
+        ProductWorkloadGenerator generator =
+                new ProductWorkloadGenerator(catalog, 125L);
+
+        generator.uniformAccess(200);
+
+        List<CacheOperation<String, Product>> sequential =
+                generator.sequentialScan(catalog.size());
+
+        assertTrue(sequential.stream().allMatch(
+                operation -> operation.type() == CacheOperation.Type.PUT));
+    }
+
+    @Test
+    void continuousWorkloadSequencePreservesStateAcrossCalls() {
+
+        ProductCatalog catalog = ProductCatalog.standard();
+
+        ProductWorkloadGenerator.WorkloadSequence sequence =
+                new ProductWorkloadGenerator(catalog, 127L, 0.0)
+                        .newWorkloadSequence();
+
+        List<CacheOperation<String, Product>> firstScan =
+                sequence.sequentialScan(catalog.size());
+
+        List<CacheOperation<String, Product>> secondScan =
+                sequence.sequentialScan(catalog.size());
+
+        assertTrue(firstScan.stream().allMatch(
+                operation -> operation.type() == CacheOperation.Type.PUT));
+
+        assertTrue(secondScan.stream().allMatch(
+                operation -> operation.type() == CacheOperation.Type.GET));
+    }
+
+    @Test
+    void continuousChangingWorkloadRetainsItsPhaseOrder() {
+
+        ProductCatalog catalog = ProductCatalog.standard();
+
+        ProductWorkloadGenerator.WorkloadSequence sequence =
+                new ProductWorkloadGenerator(catalog, 129L, 0.0)
+                        .newWorkloadSequence();
+
+        List<CacheOperation<String, Product>> operations =
+                sequence.changingWorkload(90, 1, 1.0);
+
+        String hotProductId = catalog.getProducts().get(0).id();
+
+        for (int i = 30; i < 60; i++) {
+            assertEquals(hotProductId, operations.get(i).key());
+        }
+
+        for (int i = 60; i < 90; i++) {
+            String expectedId = catalog.getProducts()
+                    .get((i - 60) % catalog.size())
+                    .id();
+
+            assertEquals(expectedId, operations.get(i).key());
+        }
+    }
+
+    @Test
     void uniformAccessUsesOnlyProductsFromTheCatalogue() {
 
         ProductCatalog catalog = ProductCatalog.standard();
