@@ -1,9 +1,15 @@
 package io.github.virajgadhe.cachemorph.adaptive;
 
+import io.github.virajgadhe.cachemorph.cache.CacheEntry;
 import io.github.virajgadhe.cachemorph.cache.FifoPolicy;
+import io.github.virajgadhe.cachemorph.cache.LruPolicy;
+import io.github.virajgadhe.cachemorph.cache.ReplacementPolicy;
 import io.github.virajgadhe.cachemorph.cache.ReplacementPolicyType;
 
 import org.junit.jupiter.api.Test;
+
+import java.util.Collection;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -186,5 +192,87 @@ class AdaptiveCacheTest {
 
         assertEquals(0, cache.getWorkloadProfileHistory().size());
         assertEquals(0, cache.getAdaptiveDecisionHistory().size());
+    }
+
+    @Test
+    void adaptiveSwitchFailureDoesNotFailCompletedCacheOperation() {
+
+        AdaptiveCache<String, Integer> cache = new AdaptiveCache<>(
+                2,
+                1,
+                new FifoPolicy<>(),
+                new AdaptiveControllerConfig(0.50, 0.50, 1),
+                false,
+                policyType -> switch (policyType) {
+                    case FIFO -> new FifoPolicy<>();
+                    case LRU -> new LruPolicy<>();
+                    case LFU -> new FailingRebuildPolicy();
+                });
+
+        cache.put("A", 10);
+
+        assertEquals(
+                "A",
+                cache.getCacheSnapshot().get(0).key());
+
+        assertEquals(1, cache.getAdaptiveFailureCount());
+
+        AdaptiveCache.AdaptiveFailure failure =
+                cache.getLastAdaptiveFailure().orElseThrow();
+
+        assertEquals(1, failure.eventSequence());
+        assertEquals(
+                "Simulated adaptive switch failure",
+                failure.cause().getMessage());
+
+        assertEquals(
+                ReplacementPolicyType.FIFO,
+                cache.getActivePolicyType());
+
+        assertEquals(
+                0,
+                cache.getPerformanceReport().getSuccessfulSwitchCount());
+
+        assertEquals(
+                1,
+                cache.getPerformanceReport().getFailedSwitchCount());
+
+        assertEquals(1, cache.getPerformanceReport().getRequestCount());
+        assertEquals(0, cache.getPerformanceReport().getHitCount());
+        assertEquals(0, cache.getPerformanceReport().getMissCount());
+
+        assertEquals(10, cache.get("A").orElseThrow());
+    }
+
+    private static final class FailingRebuildPolicy
+            implements ReplacementPolicy<String, Integer> {
+
+        @Override
+        public void onInsert(CacheEntry<String, Integer> entry) {
+        }
+
+        @Override
+        public void onAccess(CacheEntry<String, Integer> entry) {
+        }
+
+        @Override
+        public void onRemove(CacheEntry<String, Integer> entry) {
+        }
+
+        @Override
+        public Optional<CacheEntry<String, Integer>> selectVictim() {
+            return Optional.empty();
+        }
+
+        @Override
+        public void rebuild(Collection<CacheEntry<String, Integer>> entries) {
+            throw new IllegalStateException(
+                    "Simulated adaptive switch failure");
+        }
+
+        @Override
+        public ReplacementPolicyType getType() {
+            return ReplacementPolicyType.LFU;
+        }
     }
 }
