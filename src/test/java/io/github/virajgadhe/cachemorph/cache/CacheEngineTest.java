@@ -1066,6 +1066,75 @@ class CacheEngineTest {
         assertTrue(cache.getEvictionHistory().isEmpty());
     }
 
+    @Test
+    void failedPolicyRegistrationDoesNotLeaveStorageAndPolicyOutOfSync() {
+
+        CacheEngine<String, Integer> cache = new CacheEngine<>(
+                2,
+                new FailingInsertPolicy());
+
+        cache.put("A", 10);
+        cache.put("B", 20);
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> cache.put("C", 30));
+
+        assertFalse(cache.containsKey("C"));
+        assertTrue(cache.containsKey("B"));
+        assertEquals(1, cache.size());
+        assertEquals(1, cache.getEvictionCount());
+
+        cache.put("D", 40);
+
+        assertTrue(cache.containsKey("B"));
+        assertTrue(cache.containsKey("D"));
+        assertEquals(2, cache.size());
+    }
+
+    private static final class FailingInsertPolicy
+            implements ReplacementPolicy<String, Integer> {
+
+        private final FifoPolicy<String, Integer> delegate =
+                new FifoPolicy<>();
+
+        @Override
+        public void onInsert(CacheEntry<String, Integer> entry) {
+
+            if ("C".equals(entry.getKey())) {
+                throw new IllegalStateException(
+                        "Simulated policy registration failure");
+            }
+
+            delegate.onInsert(entry);
+        }
+
+        @Override
+        public void onAccess(CacheEntry<String, Integer> entry) {
+            delegate.onAccess(entry);
+        }
+
+        @Override
+        public void onRemove(CacheEntry<String, Integer> entry) {
+            delegate.onRemove(entry);
+        }
+
+        @Override
+        public Optional<CacheEntry<String, Integer>> selectVictim() {
+            return delegate.selectVictim();
+        }
+
+        @Override
+        public void rebuild(Collection<CacheEntry<String, Integer>> entries) {
+            delegate.rebuild(entries);
+        }
+
+        @Override
+        public ReplacementPolicyType getType() {
+            return delegate.getType();
+        }
+    }
+
     private static final class FailingRebuildPolicy<K, V>
             implements ReplacementPolicy<K, V> {
 
