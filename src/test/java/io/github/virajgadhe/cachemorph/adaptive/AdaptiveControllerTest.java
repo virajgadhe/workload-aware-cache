@@ -1,8 +1,10 @@
 package io.github.virajgadhe.cachemorph.adaptive;
 
 import io.github.virajgadhe.cachemorph.cache.CacheEngine;
+import io.github.virajgadhe.cachemorph.cache.CacheEntry;
 import io.github.virajgadhe.cachemorph.cache.FifoPolicy;
 import io.github.virajgadhe.cachemorph.cache.LruPolicy;
+import io.github.virajgadhe.cachemorph.cache.ReplacementPolicy;
 import io.github.virajgadhe.cachemorph.cache.ReplacementPolicyType;
 import io.github.virajgadhe.cachemorph.workload.WorkloadClassification;
 import io.github.virajgadhe.cachemorph.workload.WorkloadClassification.FrequencyDistribution;
@@ -10,6 +12,7 @@ import io.github.virajgadhe.cachemorph.workload.WorkloadClassification.Operation
 
 import org.junit.jupiter.api.Test;
 
+import java.util.Collection;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -119,7 +122,8 @@ class AdaptiveControllerTest {
     void concentrationThresholdUsesGreaterThanOrEqualComparison() {
         CacheEngine<String, Integer> cache = new CacheEngine<>(3, new FifoPolicy<>());
 
-        AdaptiveControllerConfig config = new AdaptiveControllerConfig(0.60, 0.50, 1);
+        AdaptiveControllerConfig config = new AdaptiveControllerConfig(
+                0.60, 0.50, 1, 0.02, 2, 0, 0, 0.05);
 
         AdaptiveController<String, Integer> controller = new AdaptiveController<>(cache, config);
 
@@ -138,7 +142,8 @@ class AdaptiveControllerTest {
     void reuseThresholdUsesGreaterThanOrEqualComparison() {
         CacheEngine<String, Integer> cache = new CacheEngine<>(3, new FifoPolicy<>());
 
-        AdaptiveControllerConfig config = new AdaptiveControllerConfig(0.60, 0.40, 1);
+        AdaptiveControllerConfig config = new AdaptiveControllerConfig(
+                0.60, 0.40, 1, 0.02, 2, 0, 0, 0.05);
 
         AdaptiveController<String, Integer> controller = new AdaptiveController<>(cache, config);
 
@@ -310,11 +315,162 @@ class AdaptiveControllerTest {
         assertEquals(ReplacementPolicyType.LRU, cache.getActivePolicyType());
     }
 
+    @Test
+    void observedPerformanceCanOverrideFeaturePreferenceAndRecover() {
+        CacheEngine<String, Integer> cache = new CacheEngine<>(3, new FifoPolicy<>());
+
+        AdaptiveController<String, Integer> controller = new AdaptiveController<>(
+                cache,
+                new AdaptiveControllerConfig(
+                        0.50, 0.50, 1, 0.05, 1, 0, 0, 0.05));
+
+        assertEquals(
+                Optional.of(ReplacementPolicyType.LRU),
+                controller.evaluate(
+                        lruClassification(),
+                        observation(10, 10, 10, 1_000_000, 1_000),
+                        1));
+
+        // The LRU policy performs badly in the same workload regime, while
+        // FIFO's observed hit ratio is much higher. Performance evidence must
+        // override the still-LRU-looking workload features.
+        Optional<ReplacementPolicyType> result = controller.evaluate(
+                lruClassification(),
+                observation(10, 10, 2, 2_000_000, 1_000_000),
+                2);
+
+        assertEquals(Optional.of(ReplacementPolicyType.FIFO), result);
+        assertEquals(ReplacementPolicyType.FIFO, cache.getActivePolicyType());
+    }
+
+    @Test
+    void reliableActivePolicyIsNotReplacedWithoutEvidenceOrDegradation() {
+        CacheEngine<String, Integer> cache = new CacheEngine<>(3, new FifoPolicy<>());
+
+        AdaptiveController<String, Integer> controller = new AdaptiveController<>(
+                cache,
+                new AdaptiveControllerConfig(
+                        0.50, 0.50, 1, 0.05, 1, 0, 0, 0.05));
+
+        WorkloadClassification borderline = classification(
+                OperationMix.READ_DOMINANT,
+                FrequencyDistribution.NON_UNIFORM,
+                0.0,
+                0.50);
+
+        assertTrue(controller.evaluate(
+                borderline,
+                observation(10, 10, 10, 1_000_000, 1_000),
+                1).isEmpty());
+
+        assertEquals(ReplacementPolicyType.FIFO, cache.getActivePolicyType());
+
+        // A clear drop in the active policy's hit ratio justifies exploring
+        // the feature-preferred LFU candidate.
+        assertEquals(
+                Optional.of(ReplacementPolicyType.LFU),
+                controller.evaluate(
+                        borderline,
+                        observation(10, 10, 2, 2_000_000, 1_000),
+                        2));
+    }
+
+    @Test
+    void cooldownDefersSwitchingUntilEnoughEvaluationsHavePassed() {
+        CacheEngine<String, Integer> cache = new CacheEngine<>(3, new FifoPolicy<>());
+
+        AdaptiveController<String, Integer> controller = new AdaptiveController<>(
+                cache,
+                new AdaptiveControllerConfig(
+                        0.50, 0.50, 1, 0.05, 2, 2, 0, 0.05));
+
+        assertTrue(controller.evaluate(
+                lruClassification(),
+                observation(10, 10, 5, 1_000_000, 1_000),
+                1).isEmpty());
+
+        assertEquals(ReplacementPolicyType.FIFO, cache.getActivePolicyType());
+
+        assertEquals(
+                Optional.of(ReplacementPolicyType.LRU),
+                controller.evaluate(
+                        lruClassification(),
+                        observation(10, 10, 5, 2_000_000, 1_000),
+                        2));
+    }
+
+    @Test
+    void switchingOverheadBudgetSuppressesFurtherExpensiveSwitches() {
+        CacheEngine<String, Integer> cache = new CacheEngine<>(3, new FifoPolicy<>());
+
+        AdaptiveController<String, Integer> controller = new AdaptiveController<>(
+                cache,
+                new AdaptiveControllerConfig(
+                        0.50, 0.50, 1, 0.05, 1, 0, 0, 0.05),
+                false,
+                policyType -> switch (policyType) {
+                    case FIFO -> new FifoPolicy<>();
+                    case LRU -> new LruPolicy<>();
+                    case LFU -> new SlowRebuildPolicy();
+                });
+
+        assertEquals(
+                Optional.of(ReplacementPolicyType.LFU),
+                controller.evaluate(
+                        lfuClassification(),
+                        observation(10, 10, 10, 1_000_000, 1_000),
+                        1));
+
+        // Cooldown is neutralized by the large average processing time, but
+        // the measured rebuild cost is far above the 5% switching budget.
+        assertTrue(controller.evaluate(
+                lruClassification(),
+                observation(10_000, 10_000, 9_000, 1_000, 1_000_000),
+                2).isEmpty());
+
+        assertEquals(ReplacementPolicyType.LFU, cache.getActivePolicyType());
+    }
+
+    @Test
+    void stableWorkloadDoesNotSwitchRepeatedly() {
+        CacheEngine<String, Integer> cache = new CacheEngine<>(3, new LruPolicy<>());
+
+        AdaptiveController<String, Integer> controller = new AdaptiveController<>(
+                cache,
+                new AdaptiveControllerConfig(
+                        0.50, 0.50, 1, 0.05, 1, 0, 0, 0.05));
+
+        for (int evaluation = 1; evaluation <= 5; evaluation++) {
+            assertTrue(controller.evaluate(
+                    lruClassification(),
+                    observation(10, 10, 9, 1_000_000L * evaluation, 1_000),
+                    evaluation).isEmpty());
+        }
+
+        assertEquals(ReplacementPolicyType.LRU, cache.getActivePolicyType());
+    }
+
+    private AdaptivePerformanceObservation observation(
+            long requests,
+            long reads,
+            long hits,
+            long totalProcessingNanos,
+            double averageRequestProcessingNanos) {
+
+        return new AdaptivePerformanceObservation(
+                requests,
+                reads,
+                hits,
+                totalProcessingNanos,
+                averageRequestProcessingNanos);
+    }
+
     private AdaptiveController<String, Integer> controller(
             CacheEngine<String, Integer> cache,
             int requiredEvaluations) {
 
-        AdaptiveControllerConfig config = new AdaptiveControllerConfig(0.50, 0.50, requiredEvaluations);
+        AdaptiveControllerConfig config = new AdaptiveControllerConfig(
+                0.50, 0.50, requiredEvaluations, 0.02, 2, 0, 0, 0.05);
 
         return new AdaptiveController<>(cache, config);
     }
@@ -362,5 +518,40 @@ class AdaptiveControllerTest {
                 distribution,
                 reuseRate,
                 concentration);
+    }
+
+    private static final class SlowRebuildPolicy
+            implements ReplacementPolicy<String, Integer> {
+
+        @Override
+        public ReplacementPolicyType getType() {
+            return ReplacementPolicyType.LFU;
+        }
+
+        @Override
+        public void onInsert(CacheEntry<String, Integer> entry) {
+        }
+
+        @Override
+        public void onAccess(CacheEntry<String, Integer> entry) {
+        }
+
+        @Override
+        public void onRemove(CacheEntry<String, Integer> entry) {
+        }
+
+        @Override
+        public Optional<CacheEntry<String, Integer>> selectVictim() {
+            return Optional.empty();
+        }
+
+        @Override
+        public void rebuild(Collection<CacheEntry<String, Integer>> entries) {
+            try {
+                Thread.sleep(2);
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+            }
+        }
     }
 }

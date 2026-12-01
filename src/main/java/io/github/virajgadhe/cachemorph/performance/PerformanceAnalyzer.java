@@ -126,6 +126,22 @@ public final class PerformanceAnalyzer implements PerformanceMetricsListener {
         totalFailedSwitchNanos = updatedFailedSwitchNanos;
     }
 
+    public long getRequestCount() {
+        return requestCount;
+    }
+
+    public long getHitCount() {
+        return hitCount;
+    }
+
+    public long getMissCount() {
+        return missCount;
+    }
+
+    public long getTotalRequestProcessingNanos() {
+        return totalProcessingNanos;
+    }
+
     public void recordWorkloadProfile(WorkloadProfile<?> profile) {
 
         latestWorkloadProfile = Objects.requireNonNull(

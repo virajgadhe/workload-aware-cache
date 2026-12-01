@@ -91,7 +91,8 @@ class AdaptiveDecisionHistoryTest {
 
         AdaptiveController<String, Integer> controller = new AdaptiveController<>(
                 engine,
-                new AdaptiveControllerConfig(0.50, 0.50, 1));
+                new AdaptiveControllerConfig(
+                        0.50, 0.50, 1, 0.02, 2, 0, 0, 0.05));
 
         controller.evaluate(lru(), 1);
 

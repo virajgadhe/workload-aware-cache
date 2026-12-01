@@ -113,7 +113,7 @@ class PolicyBenchmarkRunnerTest {
     }
 
     @Test
-    void adaptivePolicySwitchesOnlyAfterThreeConsecutiveEvaluations() {
+    void adaptivePolicySwitchesOnlyAfterIndependentObservations() {
 
         PolicyBenchmarkRunner<String, Integer> runner =
                 new PolicyBenchmarkRunner<>(2, 3);
@@ -137,29 +137,30 @@ class PolicyBenchmarkRunnerTest {
                 ReplacementPolicyType.FIFO,
                 beforeThirdEvaluation.getFinalPolicyType());
 
-        List<CacheOperation<String, Integer>> fiveOperations = List.of(
+        List<CacheOperation<String, Integer>> sixOperations = List.of(
                 CacheOperation.put("hot", 1),
+                CacheOperation.get("hot"),
                 CacheOperation.get("hot"),
                 CacheOperation.get("hot"),
                 CacheOperation.get("hot"),
                 CacheOperation.get("hot"));
 
-        PolicyBenchmarkResult afterThirdEvaluation = runner
-                .benchmark(fiveOperations)
+        PolicyBenchmarkResult afterSecondEvaluation = runner
+                .benchmark(sixOperations)
                 .get(PolicyBenchmarkResult.Strategy.ADAPTIVE);
 
         assertEquals(
                 1,
-                afterThirdEvaluation.getPerformanceReport()
+                afterSecondEvaluation.getPerformanceReport()
                         .getSuccessfulSwitchCount());
 
         assertEquals(
                 ReplacementPolicyType.LFU,
-                afterThirdEvaluation.getFinalPolicyType());
+                afterSecondEvaluation.getFinalPolicyType());
 
         assertEquals(
                 0,
-                afterThirdEvaluation.getPerformanceReport()
+                afterSecondEvaluation.getPerformanceReport()
                         .getFailedSwitchCount());
     }
 

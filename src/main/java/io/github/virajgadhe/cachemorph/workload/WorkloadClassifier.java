@@ -13,17 +13,13 @@ public final class WorkloadClassifier {
 
         OperationMix operationMix = classifyOperationMix(profile);
 
-        FrequencyDistribution frequencyDistribution = classifyFrequencyDistribution(profile);
-
-        double frequencyConcentration = calculateFrequencyConcentration(
-                profile,
-                frequencyDistribution);
+        ClassificationFeatures features = describeFrequencyDistribution(profile);
 
         return new WorkloadClassification(
                 operationMix,
-                frequencyDistribution,
+                features.distribution(),
                 profile.getReuseRate(),
-                frequencyConcentration);
+                features.concentration());
     }
 
     private <K> OperationMix classifyOperationMix(WorkloadProfile<K> profile) {
@@ -43,17 +39,33 @@ public final class WorkloadClassifier {
         return OperationMix.BALANCED;
     }
 
-    private <K> FrequencyDistribution classifyFrequencyDistribution(
+    /**
+     * Inspects the key frequencies once, producing both the distribution
+     * category and the normalized Herfindahl-Hirschman concentration.
+     *
+     * Concentration = (HHI - 1/U) / (1 - 1/U)
+     * HHI = sum((frequency / requestCount)^2)
+     */
+    private <K> ClassificationFeatures describeFrequencyDistribution(
             WorkloadProfile<K> profile) {
 
         if (profile.getRequestCount() == 0) {
-            return FrequencyDistribution.NO_DATA;
+            return new ClassificationFeatures(
+                    FrequencyDistribution.NO_DATA,
+                    0.0);
         }
 
-        if (profile.getUniqueKeyCount() == 1) {
-            return FrequencyDistribution.SINGLE_KEY;
+        int uniqueKeyCount = profile.getUniqueKeyCount();
+
+        if (uniqueKeyCount == 1) {
+            return new ClassificationFeatures(
+                    FrequencyDistribution.SINGLE_KEY,
+                    1.0);
         }
 
+        double requestCount = profile.getRequestCount();
+        double hhi = 0.0;
+        boolean uniform = true;
         Long firstFrequency = null;
 
         for (Long frequency : profile.getKeyFrequencies().values()) {
@@ -61,58 +73,35 @@ public final class WorkloadClassifier {
             if (firstFrequency == null) {
                 firstFrequency = frequency;
             } else if (!firstFrequency.equals(frequency)) {
-                return FrequencyDistribution.NON_UNIFORM;
+                uniform = false;
             }
-        }
-
-        return FrequencyDistribution.UNIFORM;
-    }
-
-    private <K> double calculateFrequencyConcentration(
-            WorkloadProfile<K> profile,
-            FrequencyDistribution distribution) {
-
-        return switch (distribution) {
-            case NO_DATA, UNIFORM -> 0.0;
-            case SINGLE_KEY -> 1.0;
-            case NON_UNIFORM -> calculateNormalizedHhi(profile);
-        };
-    }
-
-    /**
-     * Calculates normalized frequency concentration using the
-     * Herfindahl-Hirschman Index (HHI).
-     *
-     * Concentration = (HHI - 1/U) / (1 - 1/U)
-     *
-     * HHI = sum((frequency / requestCount)^2)
-     *
-     * @return a concentration score between 0.0 and 1.0
-     */
-    private <K> double calculateNormalizedHhi(WorkloadProfile<K> profile) {
-
-        double requestCount = profile.getRequestCount();
-        double uniqueKeyCount = profile.getUniqueKeyCount();
-
-        double hhi = 0.0;
-
-        for (Long frequency : profile.getKeyFrequencies().values()) {
 
             double share = frequency / requestCount;
-
             hhi += share * share;
         }
 
-        double minimumHhi = 1.0 / uniqueKeyCount;
+        if (uniform) {
+            return new ClassificationFeatures(
+                    FrequencyDistribution.UNIFORM,
+                    0.0);
+        }
 
+        double minimumHhi = 1.0 / uniqueKeyCount;
         double concentration = (hhi - minimumHhi) / (1.0 - minimumHhi);
 
-        return clampToUnitInterval(concentration);
+        return new ClassificationFeatures(
+                FrequencyDistribution.NON_UNIFORM,
+                clampToUnitInterval(concentration));
     }
 
     // Keeps floating-point rounding errors within the valid range.
 
     private static double clampToUnitInterval(double value) {
         return Math.max(0.0, Math.min(1.0, value));
+    }
+
+    private record ClassificationFeatures(
+            FrequencyDistribution distribution,
+            double concentration) {
     }
 }

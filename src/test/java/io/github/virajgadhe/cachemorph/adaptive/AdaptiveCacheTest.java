@@ -23,7 +23,8 @@ class AdaptiveCacheTest {
                 4,
                 4,
                 new FifoPolicy<>(),
-                new AdaptiveControllerConfig(0.50, 0.50, 1));
+                new AdaptiveControllerConfig(
+                        0.50, 0.50, 1, 0.02, 2, 0, 0, 0.05));
 
         cache.put("A", 10);
 
@@ -62,7 +63,8 @@ class AdaptiveCacheTest {
                 4,
                 4,
                 new FifoPolicy<>(),
-                new AdaptiveControllerConfig(0.50, 0.50, 1));
+                new AdaptiveControllerConfig(
+                        0.50, 0.50, 1, 0.02, 2, 0, 0, 0.05));
 
         cache.put("A", 10);
         cache.put("B", 20);
@@ -156,17 +158,15 @@ class AdaptiveCacheTest {
         var profiles = cache.getWorkloadProfileHistory();
         var decisions = cache.getAdaptiveDecisionHistory();
 
-        assertEquals(2, profiles.size());
-        assertEquals(2, decisions.size());
+        // The default evaluation interval is one full window, so the
+        // overlapping window at event 3 is not evaluated again.
+        assertEquals(1, profiles.size());
+        assertEquals(1, decisions.size());
 
         assertEquals(2, profiles.get(0).eventSequence());
-        assertEquals(3, profiles.get(1).eventSequence());
-
         assertEquals(2, profiles.get(0).profile().getRequestCount());
-        assertEquals(2, profiles.get(1).profile().getRequestCount());
 
         assertEquals(2, decisions.get(0).eventSequence());
-        assertEquals(3, decisions.get(1).eventSequence());
 
         assertThrows(
                 UnsupportedOperationException.class,
@@ -175,6 +175,28 @@ class AdaptiveCacheTest {
         assertThrows(
                 UnsupportedOperationException.class,
                 () -> decisions.clear());
+    }
+
+    @Test
+    void evaluatesOnlyAtConfiguredNonOverlappingIntervals() {
+
+        AdaptiveCache<String, Integer> cache = new AdaptiveCache<>(
+                4,
+                2,
+                new FifoPolicy<>(),
+                new AdaptiveControllerConfig(
+                        0.50, 0.50, 1, 0.02, 2, 0, 4, 0.05),
+                true);
+
+        for (int i = 0; i < 8; i++) {
+            cache.put("K" + i, i);
+        }
+
+        var profiles = cache.getWorkloadProfileHistory();
+
+        assertEquals(2, profiles.size());
+        assertEquals(4, profiles.get(0).eventSequence());
+        assertEquals(8, profiles.get(1).eventSequence());
     }
 
     @Test
@@ -201,7 +223,8 @@ class AdaptiveCacheTest {
                 2,
                 1,
                 new FifoPolicy<>(),
-                new AdaptiveControllerConfig(0.50, 0.50, 1),
+                new AdaptiveControllerConfig(
+                        0.50, 0.50, 1, 0.02, 2, 0, 0, 0.05),
                 false,
                 policyType -> switch (policyType) {
                     case FIFO -> new FifoPolicy<>();

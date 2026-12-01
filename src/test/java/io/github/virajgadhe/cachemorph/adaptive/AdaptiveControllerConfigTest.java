@@ -13,7 +13,7 @@ class AdaptiveControllerConfigTest {
 
         assertEquals(0.50, config.getLfuConcentrationThreshold());
         assertEquals(0.50, config.getLruReuseRateThreshold());
-        assertEquals(3, config.getRequiredConsecutiveEvaluations());
+        assertEquals(2, config.getRequiredConsecutiveEvaluations());
     }
 
     @Test

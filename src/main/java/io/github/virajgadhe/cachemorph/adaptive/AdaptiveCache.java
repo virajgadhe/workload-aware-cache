@@ -32,6 +32,11 @@ public final class AdaptiveCache<K, V> {
     private final AdaptiveController<K, V> adaptiveController;
     private final boolean detailedTracingEnabled;
     private final List<WorkloadProfileHistoryRecord<K>> workloadProfileHistory;
+    private final int evaluationInterval;
+
+    private long lastEvaluationSequence;
+    private long lastEvaluationHitCount;
+    private long lastEvaluationMissCount;
 
     private long adaptiveFailureCount;
     private AdaptiveFailure lastAdaptiveFailure;
@@ -98,6 +103,11 @@ public final class AdaptiveCache<K, V> {
         this.workloadProfileHistory = detailedTracingEnabled
                 ? new ArrayList<>()
                 : List.of();
+
+        int configuredInterval = controllerConfig.getEvaluationInterval();
+        this.evaluationInterval = configuredInterval > 0
+                ? configuredInterval
+                : windowCapacity;
 
         this.workloadAnalyzer = new WorkloadAnalyzer<>(windowCapacity);
         this.workloadClassifier = new WorkloadClassifier();
@@ -190,7 +200,8 @@ public final class AdaptiveCache<K, V> {
 
         workloadAnalyzer.onEvent(event);
 
-        if (!workloadAnalyzer.isWindowFull()) {
+        if (!workloadAnalyzer.isWindowFull()
+                || event.sequence() % evaluationInterval != 0) {
             return;
         }
 
@@ -202,6 +213,9 @@ public final class AdaptiveCache<K, V> {
         WorkloadClassification classification =
                 workloadClassifier.classify(profile);
 
+        AdaptivePerformanceObservation observation =
+                createPerformanceObservation(event.sequence());
+
         if (detailedTracingEnabled) {
             workloadProfileHistory.add(
                     new WorkloadProfileHistoryRecord<>(
@@ -210,6 +224,38 @@ public final class AdaptiveCache<K, V> {
                             classification));
         }
 
-        adaptiveController.evaluate(classification, event.sequence());
+        adaptiveController.evaluate(
+                classification,
+                observation,
+                event.sequence());
+    }
+
+    private AdaptivePerformanceObservation createPerformanceObservation(
+            long eventSequence) {
+
+        long hitCount = performanceAnalyzer.getHitCount();
+        long missCount = performanceAnalyzer.getMissCount();
+        long requestCount = performanceAnalyzer.getRequestCount();
+        long totalProcessingNanos =
+                performanceAnalyzer.getTotalRequestProcessingNanos();
+
+        long intervalHitCount = hitCount - lastEvaluationHitCount;
+        long intervalMissCount = missCount - lastEvaluationMissCount;
+        long intervalRequestCount = eventSequence - lastEvaluationSequence;
+
+        lastEvaluationSequence = eventSequence;
+        lastEvaluationHitCount = hitCount;
+        lastEvaluationMissCount = missCount;
+
+        double averageRequestProcessingNanos = requestCount == 0
+                ? 0.0
+                : (double) totalProcessingNanos / requestCount;
+
+        return new AdaptivePerformanceObservation(
+                intervalRequestCount,
+                intervalHitCount + intervalMissCount,
+                intervalHitCount,
+                totalProcessingNanos,
+                averageRequestProcessingNanos);
     }
 }
