@@ -127,8 +127,7 @@ public final class LfuPolicy<K, V> implements ReplacementPolicy<K, V> {
         // The first bucket contains the lowest frequency.
         LinkedHashSet<CacheEntry<K, V>> leastFrequentBucket = frequencyBuckets.firstEntry().getValue();
 
-        // The first entry is the least recently used
-        // among entries with the same frequency.
+        // The first entry reached this frequency earliest.
         return Optional.of(
                 leastFrequentBucket.iterator().next());
     }

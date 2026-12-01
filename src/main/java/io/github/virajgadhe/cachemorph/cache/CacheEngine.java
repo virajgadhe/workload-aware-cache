@@ -179,8 +179,20 @@ public final class CacheEngine<K, V> {
                 insertionOrder,
                 1);
 
-        storage.put(key, newEntry);
         replacementPolicy.onInsert(newEntry);
+
+        try {
+            storage.put(key, newEntry);
+        } catch (RuntimeException failure) {
+
+            try {
+                replacementPolicy.onRemove(newEntry);
+            } catch (RuntimeException rollbackFailure) {
+                failure.addSuppressed(rollbackFailure);
+            }
+
+            throw failure;
+        }
 
         publishEventAndPerformanceMetrics(
                 CacheEvent.Operation.PUT,

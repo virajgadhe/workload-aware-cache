@@ -85,6 +85,21 @@ class AdaptiveDecisionHistoryTest {
     }
 
     @Test
+    void tracingDisabledStillSwitchesPolicyWithoutRecordingHistory() {
+
+        CacheEngine<String, Integer> engine = new CacheEngine<>(3, new FifoPolicy<>());
+
+        AdaptiveController<String, Integer> controller = new AdaptiveController<>(
+                engine,
+                new AdaptiveControllerConfig(0.50, 0.50, 1));
+
+        controller.evaluate(lru(), 1);
+
+        assertEquals(ReplacementPolicyType.LRU, engine.getActivePolicyType());
+        assertTrue(controller.getDecisionHistory().isEmpty());
+    }
+
+    @Test
     void recordsFailedPolicyTransitionAndResetsPendingCount() {
 
         CacheEngine<String, Integer> engine = new CacheEngine<>(3, new FifoPolicy<>());

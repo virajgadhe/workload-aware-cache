@@ -17,8 +17,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Function;
 
 public final class AdaptiveCache<K, V> {
+
+    public record AdaptiveFailure(long eventSequence, RuntimeException cause) {
+    }
 
     private final WorkloadAnalyzer<K> workloadAnalyzer;
     private final WorkloadClassifier workloadClassifier;
@@ -28,6 +32,9 @@ public final class AdaptiveCache<K, V> {
     private final AdaptiveController<K, V> adaptiveController;
     private final boolean detailedTracingEnabled;
     private final List<WorkloadProfileHistoryRecord<K>> workloadProfileHistory;
+
+    private long adaptiveFailureCount;
+    private AdaptiveFailure lastAdaptiveFailure;
 
     public AdaptiveCache(
             int cacheCapacity,
@@ -62,6 +69,23 @@ public final class AdaptiveCache<K, V> {
             AdaptiveControllerConfig controllerConfig,
             boolean detailedTracingEnabled) {
 
+        this(
+                cacheCapacity,
+                windowCapacity,
+                initialPolicy,
+                controllerConfig,
+                detailedTracingEnabled,
+                null);
+    }
+
+    AdaptiveCache(
+            int cacheCapacity,
+            int windowCapacity,
+            ReplacementPolicy<K, V> initialPolicy,
+            AdaptiveControllerConfig controllerConfig,
+            boolean detailedTracingEnabled,
+            Function<ReplacementPolicyType, ReplacementPolicy<K, V>> policyFactory) {
+
         Objects.requireNonNull(
                 initialPolicy,
                 "Initial replacement policy cannot be null");
@@ -86,10 +110,16 @@ public final class AdaptiveCache<K, V> {
                 performanceAnalyzer,
                 detailedTracingEnabled);
 
-        this.adaptiveController = new AdaptiveController<>(
-                cacheEngine,
-                controllerConfig,
-                detailedTracingEnabled);
+        this.adaptiveController = policyFactory == null
+                ? new AdaptiveController<>(
+                        cacheEngine,
+                        controllerConfig,
+                        detailedTracingEnabled)
+                : new AdaptiveController<>(
+                        cacheEngine,
+                        controllerConfig,
+                        detailedTracingEnabled,
+                        policyFactory);
     }
 
     public void put(K key, V value) {
@@ -136,7 +166,27 @@ public final class AdaptiveCache<K, V> {
         return performanceAnalyzer.getCurrentReport();
     }
 
+    public long getAdaptiveFailureCount() {
+        return adaptiveFailureCount;
+    }
+
+    public Optional<AdaptiveFailure> getLastAdaptiveFailure() {
+        return Optional.ofNullable(lastAdaptiveFailure);
+    }
+
     private void handleCacheEvent(CacheEvent<K> event) {
+
+        try {
+            evaluateAdaptiveState(event);
+        } catch (RuntimeException failure) {
+            adaptiveFailureCount++;
+            lastAdaptiveFailure = new AdaptiveFailure(
+                    event.sequence(),
+                    failure);
+        }
+    }
+
+    private void evaluateAdaptiveState(CacheEvent<K> event) {
 
         workloadAnalyzer.onEvent(event);
 

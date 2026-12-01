@@ -129,7 +129,9 @@ public final class AdaptiveController<K, V> {
         }
 
         ReplacementPolicyType recommended = candidate.orElseThrow();
-        String reason = recommendationReason(classification, recommended);
+        String reason = detailedTracingEnabled
+                ? recommendationReason(classification, recommended)
+                : null;
 
         if (recommended == activeBefore) {
             resetPendingRecommendation();
@@ -143,7 +145,9 @@ public final class AdaptiveController<K, V> {
                     activeBefore,
                     activeBefore,
                     0,
-                    reason + " The recommended policy is already active; retaining it.",
+                    detailedTracingEnabled
+                            ? reason + " The recommended policy is already active; retaining it."
+                            : null,
                     null);
 
             return Optional.empty();
@@ -162,9 +166,11 @@ public final class AdaptiveController<K, V> {
                     activeBefore,
                     activeBefore,
                     0,
-                    reason + " Confirmation " + confirmationCount + " of "
-                            + config.getRequiredConsecutiveEvaluations()
-                            + "; policy switch deferred.",
+                    detailedTracingEnabled
+                            ? reason + " Confirmation " + confirmationCount + " of "
+                                    + config.getRequiredConsecutiveEvaluations()
+                                    + "; policy switch deferred."
+                            : null,
                     null);
 
             return Optional.empty();
@@ -193,8 +199,10 @@ public final class AdaptiveController<K, V> {
                     activeBefore,
                     activeAfter,
                     duration,
-                    reason + " Received " + confirmationCount
-                            + " consecutive recommendations; policy switch succeeded.",
+                    detailedTracingEnabled
+                            ? reason + " Received " + confirmationCount
+                                    + " consecutive recommendations; policy switch succeeded."
+                            : null,
                     null);
 
             return Optional.of(recommended);
@@ -219,11 +227,13 @@ public final class AdaptiveController<K, V> {
                     activeBefore,
                     activeAfter,
                     duration,
-                    reason + " Policy switch failed: "
-                            + exception.getClass().getSimpleName()
-                            + (exception.getMessage() == null
-                            ? "."
-                            : ": " + exception.getMessage()),
+                    detailedTracingEnabled
+                            ? reason + " Policy switch failed: "
+                                    + exception.getClass().getSimpleName()
+                                    + (exception.getMessage() == null
+                                    ? "."
+                                    : ": " + exception.getMessage())
+                            : null,
                     exception);
 
             throw exception;
