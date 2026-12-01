@@ -123,6 +123,18 @@ reports/workload-benchmarks/
 
 These reports allow the performance of each replacement policy to be compared across different access patterns.
 
+### Run the Controlled Adaptive Evaluation
+
+Run the multi-seed evaluation that freezes the best fixed policy on calibration seeds and reports held-out results:
+
+```bash
+mvn exec:java -Dexec.mainClass="io.github.virajgadhe.cachemorph.App" -Dexec.args="evaluate /tmp/cachemorph-evaluation.json"
+```
+
+The evaluation uses 10 calibration seeds, 20 held-out seeds, three cache capacities, 50,000 requests per workload and 10 measured repetitions. It reports 95% confidence intervals and compares the adaptive policy against the best fixed policy selected on the calibration set.
+
+On the current held-out workload set, the adaptive policy is within 2 percentage points for 11 of 12 workload/capacity aggregates. The overall mean gap is approximately `-0.35` percentage points (95% CI about `+/- 0.60`). The remaining aggregate is the high-variance phase-changing workload at capacity 512.
+
 ### Run the Dashboard
 
 Create and activate a Python virtual environment:
@@ -168,7 +180,8 @@ Completed:
 - Performance measurement and policy-switching overhead tracking.
 - Five deterministic workload profiles.
 - Independent benchmarking across all five workloads.
-- JSON export for performance, demo history and benchmark results.
+- Controlled multi-seed adaptive evaluation with calibration/held-out separation.
+- JSON export for performance, demo history, benchmark results and experimental evaluation.
 - Python dashboard with JSON validation and visualization.
 - Combined and per-workload performance comparisons.
 

@@ -4,6 +4,7 @@ import io.github.virajgadhe.cachemorph.adaptive.AdaptiveCache;
 import io.github.virajgadhe.cachemorph.adaptive.AdaptiveControllerConfig;
 import io.github.virajgadhe.cachemorph.benchmark.BenchmarkResultsJsonExporter;
 import io.github.virajgadhe.cachemorph.benchmark.CacheOperation;
+import io.github.virajgadhe.cachemorph.benchmark.ExperimentalEvaluation;
 import io.github.virajgadhe.cachemorph.benchmark.PolicyBenchmarkResult;
 import io.github.virajgadhe.cachemorph.benchmark.PolicyBenchmarkRunner;
 import io.github.virajgadhe.cachemorph.cache.FifoPolicy;
@@ -44,6 +45,16 @@ public final class App {
 
     public static void main(String[] args) throws IOException {
 
+        if (isExperimentalEvaluationMode(args)) {
+            Path outputPath = args.length > 1
+                    ? Path.of(args[1])
+                    : Path.of(
+                            "reports",
+                            "experimental-evaluation.json");
+            runExperimentalEvaluationMode(outputPath);
+            return;
+        }
+
         if (isWorkloadBenchmarkMode(args)) {
             Path outputDirectory = args.length > 1
                     ? Path.of(args[1])
@@ -65,6 +76,12 @@ public final class App {
         return args.length > 0
                 && ("benchmark".equalsIgnoreCase(args[0])
                 || "--benchmark".equalsIgnoreCase(args[0]));
+    }
+
+    private static boolean isExperimentalEvaluationMode(String[] args) {
+        return args.length > 0
+                && ("evaluate".equalsIgnoreCase(args[0])
+                || "--evaluate".equalsIgnoreCase(args[0]));
     }
 
     private static boolean isWorkloadBenchmarkMode(String[] args) {
@@ -151,6 +168,52 @@ public final class App {
         System.out.println("\nJSON report exported to: " + outputPath);
         System.out.println("Demo history exported to: " + historyOutputPath);
         System.out.println("\nCacheMorph execution completed.");
+    }
+
+    private static void runExperimentalEvaluationMode(
+            Path outputPath) throws IOException {
+
+        printBanner("Experimental Evaluation Mode");
+
+        ExperimentalEvaluation.Config config =
+                ExperimentalEvaluation.Config.defaults();
+
+        ExperimentalEvaluation evaluation = new ExperimentalEvaluation();
+
+        ExperimentalEvaluation.Report report = evaluation.evaluate(config);
+
+        evaluation.writeTo(outputPath, report);
+
+        System.out.println("Requests per workload: "
+                + config.requestsPerWorkload());
+        System.out.println("Cache capacities: "
+                + config.cacheCapacities());
+        System.out.println("Calibration seeds: "
+                + config.calibrationSeeds().size());
+        System.out.println("Held-out seeds: "
+                + config.heldOutSeeds().size());
+        System.out.println("Warm-up rounds: "
+                + config.warmupRounds());
+        System.out.println("Measurement rounds: "
+                + config.measurementRounds());
+
+        System.out.printf(
+                "Held-out adaptive gap vs frozen best fixed: %.2f%% "
+                        + "(95%% CI +/- %.2f%%)%n",
+                report.conclusion().meanGap() * 100,
+                report.conclusion().meanGapCi95() * 100);
+
+        System.out.println("Held-out aggregates within "
+                + Math.round(report.conclusion().targetGap() * 100)
+                + "pp target: "
+                + report.conclusion().aggregatesWithinTarget()
+                + "/"
+                + report.conclusion().totalAggregates());
+        System.out.println("Held-out average within target: "
+                + report.conclusion().averageWithinTarget());
+
+        System.out.println("Verdict: " + report.conclusion().verdict());
+        System.out.println("Evaluation exported to: " + outputPath);
     }
 
     private static void runWorkloadBenchmarkMode(

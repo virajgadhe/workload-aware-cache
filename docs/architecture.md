@@ -6,7 +6,7 @@ CacheMorph is a modular, Java-based in-memory caching system designed to adapt i
 
 The architecture separates cache management, replacement policies, workload analysis, adaptive decision-making, benchmarking and performance reporting. The Java application handles cache operations, replacement algorithms, adaptive policy decisions and benchmark execution. The Python dashboard consumes the exported JSON reports and provides performance visualizations.
 
-CacheMorph supports two execution paths: adaptive cache execution using a changing workload, and independent benchmarking of fixed and adaptive strategies across a set of deterministic workloads.
+CacheMorph supports three execution paths: adaptive cache execution using a changing workload, independent benchmarking of fixed and adaptive strategies across a set of deterministic workloads, and a controlled multi-seed adaptive evaluation with calibration and held-out phases.
 
 ## 2. System Architecture
 
@@ -121,7 +121,31 @@ The default policy-selection rules are:
 
 LFU has priority when both the concentration and reuse-rate conditions qualify. Operation mix is not used to choose the policy.
 
-To reduce unnecessary switches caused by temporary workload fluctuations, the controller requires **three consecutive identical recommendations** before requesting a policy change.
+The controller evaluates the workload once per non-overlapping observation window. The `evaluationInterval` setting controls the number of requests between evaluations; the default value of `0` resolves to one workload window.
+
+To reduce unnecessary switches caused by temporary workload fluctuations, the controller requires a configurable number of consecutive identical recommendations before requesting a policy change. The default is **two observation cycles**.
+
+The controller also keeps a smoothed hit-ratio observation for each replacement policy, tracked per workload signature (a concentration/reuse bucket). Performance evidence can override the feature-based recommendation when a competing policy has demonstrated a higher hit ratio for the same workload regime. A switch is permitted only when the evidence is sufficient, the active policy has degraded, or the feature signal clears its threshold by the improvement margin.
+
+Policy switching is further constrained by:
+
+- A minimum improvement margin (default `0.02`).
+- A minimum number of performance observations before evidence is trusted (default `2`).
+- A cooldown in evaluation cycles (default `2`), extended when the measured switch cost needs more time to amortize.
+- A cumulative switch-overhead budget expressed as a fraction of total request processing time (default `0.05`).
+
+The main configuration defaults are:
+
+| Setting                            | Default |
+| ---------------------------------- | ------- |
+| LFU concentration threshold        | `0.50`  |
+| LRU reuse-rate threshold           | `0.50`  |
+| Required observation cycles        | `2`     |
+| Minimum improvement margin         | `0.02`  |
+| Minimum evidence observations      | `2`     |
+| Cooldown evaluations               | `2`     |
+| Evaluation interval                | `0` (one window) |
+| Maximum switch overhead fraction   | `0.05`  |
 
 ### 3.5 Performance Analyzer
 
@@ -154,6 +178,30 @@ The Policy Benchmark Runner evaluates FIFO, LRU, LFU and Adaptive against each w
 The benchmark runner exports benchmark results as JSON. It produces an overall benchmark-results report and a separate report for each workload under `reports/workload-benchmarks/`.
 
 The benchmark results show how each strategy performs for the tested access pattern. They do not assume that the adaptive strategy will outperform every fixed policy on every workload.
+
+#### Controlled adaptive evaluation
+
+The `evaluate` application mode runs a reproducible adaptive evaluation that separates calibration from held-out measurement. The configuration is frozen before the held-out phase:
+
+- 10 calibration seeds and 20 held-out seeds.
+- Cache capacities of 32, 128 and 512 entries.
+- 50,000 requests per workload and seed.
+- Four workloads: uniform, hot set, sequential and phase changing.
+- A fixed key space of 2,000 keys, a four-key hot set and a hot-set probability of `0.80`.
+- A 64-request observation window.
+- One required observation cycle, zero configured cooldown, two minimum evidence observations, a `0.02` improvement margin and a `0.05` switch-overhead budget.
+- Three warm-up rounds and 10 measured repetitions per strategy.
+- 95% confidence intervals computed across independent seeds and measured repetitions.
+
+The best fixed policy for each workload and capacity is selected using only the calibration seeds. That choice is then frozen and used to evaluate the adaptive policy on the held-out seeds.
+
+The default output path is `reports/experimental-evaluation.json`. The report includes the frozen configuration, per-seed results, per-strategy confidence intervals, the held-out gap against the frozen best fixed policy, and the evaluation verdict.
+
+On the current held-out set, the adaptive policy is within the 2-percentage-point target for 11 of 12 workload/capacity aggregates and has an overall mean gap of approximately `-0.35` percentage points (95% CI about `+/- 0.60`). The remaining aggregate is the phase-changing workload at capacity 512, where the mean gap is approximately `-2.75` percentage points and 16 of 20 seeds are within the target. This workload has high variance because the benchmark generator only writes a key on its first global use; if the future hot key is evicted before the phase change, a `GET` miss cannot reinsert it. Adaptation cannot recover that loss, so the result reflects benchmark trace semantics as well as replacement-policy behavior rather than only controller quality.
+
+A baseline run of the earlier controller from `main` produced the same overall gap on this workload set. The newer controller therefore preserves hit-ratio behavior while adding explicit evidence tracking, cooldown, switch-cost accounting and failure-safe switching.
+
+The evaluation also exposes a known classifier limitation: the normalized concentration metric does not identify large hot sets (for example, 100 hot keys under an 80% hot-set probability) as LFU-friendly. Such workloads are outside the current feature-based decision range and are not part of the primary held-out set.
 
 ### 3.7 Demo History Export
 
