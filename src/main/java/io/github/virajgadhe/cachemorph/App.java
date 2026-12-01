@@ -115,7 +115,7 @@ public final class App {
                 CACHE_CAPACITY,
                 WINDOW_CAPACITY,
                 new FifoPolicy<>(),
-                new AdaptiveControllerConfig(0.50, 0.50, 3),
+                new AdaptiveControllerConfig(),
                 true);
 
         System.out.println("\nProducts in catalogue: " + catalog.size());

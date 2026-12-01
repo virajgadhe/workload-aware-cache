@@ -116,13 +116,13 @@ class PolicyBenchmarkRunnerTest {
     void adaptivePolicySwitchesOnlyAfterThreeConsecutiveEvaluations() {
 
         PolicyBenchmarkRunner<String, Integer> runner =
-                new PolicyBenchmarkRunner<>(2, 3);
+                new PolicyBenchmarkRunner<>(1, 3);
 
         List<CacheOperation<String, Integer>> fourOperations = List.of(
                 CacheOperation.put("hot", 1),
                 CacheOperation.get("hot"),
-                CacheOperation.get("hot"),
-                CacheOperation.get("hot"));
+                CacheOperation.put("other", 2),
+                CacheOperation.put("hot", 1));
 
         PolicyBenchmarkResult beforeThirdEvaluation = runner
                 .benchmark(fourOperations)
@@ -140,9 +140,9 @@ class PolicyBenchmarkRunnerTest {
         List<CacheOperation<String, Integer>> fiveOperations = List.of(
                 CacheOperation.put("hot", 1),
                 CacheOperation.get("hot"),
-                CacheOperation.get("hot"),
-                CacheOperation.get("hot"),
-                CacheOperation.get("hot"));
+                CacheOperation.put("other", 2),
+                CacheOperation.put("hot", 1),
+                CacheOperation.put("other", 2));
 
         PolicyBenchmarkResult afterThirdEvaluation = runner
                 .benchmark(fiveOperations)

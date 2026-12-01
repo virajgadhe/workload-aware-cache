@@ -11,18 +11,25 @@ class AdaptiveControllerConfigTest {
     void defaultConfigurationUsesExpectedValues() {
         AdaptiveControllerConfig config = new AdaptiveControllerConfig();
 
-        assertEquals(0.50, config.getLfuConcentrationThreshold());
-        assertEquals(0.50, config.getLruReuseRateThreshold());
+        assertEquals(0.08, config.getLfuConcentrationThreshold());
+        assertEquals(0.75, config.getLruReuseRateThreshold());
         assertEquals(3, config.getRequiredConsecutiveEvaluations());
+        assertEquals(0.02, config.getHysteresisMargin());
+        assertEquals(4, config.getCooldownEvaluations());
+        assertEquals(1, config.getMinimumEvictionsPerEvaluation());
     }
 
     @Test
     void acceptsCustomConfiguration() {
-        AdaptiveControllerConfig config = new AdaptiveControllerConfig(0.65, 0.40, 5);
+        AdaptiveControllerConfig config = new AdaptiveControllerConfig(
+                0.65, 0.40, 5, 0.04, 2, 3);
 
         assertEquals(0.65, config.getLfuConcentrationThreshold());
         assertEquals(0.40, config.getLruReuseRateThreshold());
         assertEquals(5, config.getRequiredConsecutiveEvaluations());
+        assertEquals(0.04, config.getHysteresisMargin());
+        assertEquals(2, config.getCooldownEvaluations());
+        assertEquals(3, config.getMinimumEvictionsPerEvaluation());
     }
 
     @Test
@@ -87,6 +94,38 @@ class AdaptiveControllerConfigTest {
     }
 
     @Test
+    void rejectsNegativeHysteresisMargin() {
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> new AdaptiveControllerConfig(
+                        0.5, 0.5, 1, -0.01, 0, 0));
+    }
+
+    @Test
+    void rejectsHysteresisMarginAboveOne() {
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> new AdaptiveControllerConfig(
+                        0.5, 0.5, 1, 1.01, 0, 0));
+    }
+
+    @Test
+    void rejectsNegativeCooldownEvaluations() {
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> new AdaptiveControllerConfig(
+                        0.5, 0.5, 1, 0.0, -1, 0));
+    }
+
+    @Test
+    void rejectsNegativeMinimumEvictions() {
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> new AdaptiveControllerConfig(
+                        0.5, 0.5, 1, 0.0, 0, -1));
+    }
+
+    @Test
     void rejectsZeroConsecutiveEvaluations() {
         assertThrows(
                 IllegalArgumentException.class,
@@ -102,10 +141,14 @@ class AdaptiveControllerConfigTest {
 
     @Test
     void configurationValuesRemainUnchanged() {
-        AdaptiveControllerConfig config = new AdaptiveControllerConfig(0.6, 0.4, 4);
+        AdaptiveControllerConfig config = new AdaptiveControllerConfig(
+                0.6, 0.4, 4, 0.03, 1, 2);
 
         assertEquals(0.6, config.getLfuConcentrationThreshold());
         assertEquals(0.4, config.getLruReuseRateThreshold());
         assertEquals(4, config.getRequiredConsecutiveEvaluations());
+        assertEquals(0.03, config.getHysteresisMargin());
+        assertEquals(1, config.getCooldownEvaluations());
+        assertEquals(2, config.getMinimumEvictionsPerEvaluation());
     }
 }

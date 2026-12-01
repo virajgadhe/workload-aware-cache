@@ -119,7 +119,7 @@ class AdaptiveControllerTest {
     void concentrationThresholdUsesGreaterThanOrEqualComparison() {
         CacheEngine<String, Integer> cache = new CacheEngine<>(3, new FifoPolicy<>());
 
-        AdaptiveControllerConfig config = new AdaptiveControllerConfig(0.60, 0.50, 1);
+        AdaptiveControllerConfig config = new AdaptiveControllerConfig(0.60, 0.50, 1, 0.0, 0, 0);
 
         AdaptiveController<String, Integer> controller = new AdaptiveController<>(cache, config);
 
@@ -138,7 +138,7 @@ class AdaptiveControllerTest {
     void reuseThresholdUsesGreaterThanOrEqualComparison() {
         CacheEngine<String, Integer> cache = new CacheEngine<>(3, new FifoPolicy<>());
 
-        AdaptiveControllerConfig config = new AdaptiveControllerConfig(0.60, 0.40, 1);
+        AdaptiveControllerConfig config = new AdaptiveControllerConfig(0.60, 0.40, 1, 0.0, 0, 0);
 
         AdaptiveController<String, Integer> controller = new AdaptiveController<>(cache, config);
 
@@ -310,11 +310,124 @@ class AdaptiveControllerTest {
         assertEquals(ReplacementPolicyType.LRU, cache.getActivePolicyType());
     }
 
+    @Test
+    void hysteresisRetainsActivePolicyNearThreshold() {
+        CacheEngine<String, Integer> cache = new CacheEngine<>(3, new FifoPolicy<>());
+
+        AdaptiveControllerConfig config = new AdaptiveControllerConfig(
+                0.50, 0.50, 1, 0.10, 0, 0);
+        AdaptiveController<String, Integer> controller =
+                new AdaptiveController<>(cache, config);
+
+        assertEquals(
+                Optional.of(ReplacementPolicyType.LFU),
+                controller.evaluate(lfuClassification()));
+        assertEquals(ReplacementPolicyType.LFU, cache.getActivePolicyType());
+
+        WorkloadClassification nearThreshold = classification(
+                OperationMix.READ_DOMINANT,
+                FrequencyDistribution.NON_UNIFORM,
+                0.20,
+                0.45);
+
+        assertTrue(controller.evaluate(nearThreshold).isEmpty());
+        assertEquals(ReplacementPolicyType.LFU, cache.getActivePolicyType());
+
+        WorkloadClassification belowMargin = classification(
+                OperationMix.READ_DOMINANT,
+                FrequencyDistribution.NON_UNIFORM,
+                0.20,
+                0.30);
+
+        assertEquals(
+                Optional.of(ReplacementPolicyType.FIFO),
+                controller.evaluate(belowMargin));
+        assertEquals(ReplacementPolicyType.FIFO, cache.getActivePolicyType());
+    }
+
+    @Test
+    void cooldownDelaysSubsequentPolicySwitch() {
+        CacheEngine<String, Integer> cache = new CacheEngine<>(3, new FifoPolicy<>());
+
+        AdaptiveControllerConfig config = new AdaptiveControllerConfig(
+                0.50, 0.50, 1, 0.0, 2, 0);
+        AdaptiveController<String, Integer> controller =
+                new AdaptiveController<>(cache, config);
+
+        assertEquals(
+                Optional.of(ReplacementPolicyType.LRU),
+                controller.evaluate(lruClassification()));
+
+        assertTrue(controller.evaluate(lfuClassification()).isEmpty());
+        assertEquals(ReplacementPolicyType.LRU, cache.getActivePolicyType());
+
+        assertTrue(controller.evaluate(lfuClassification()).isEmpty());
+        assertEquals(ReplacementPolicyType.LRU, cache.getActivePolicyType());
+
+        assertEquals(
+                Optional.of(ReplacementPolicyType.LFU),
+                controller.evaluate(lfuClassification()));
+        assertEquals(ReplacementPolicyType.LFU, cache.getActivePolicyType());
+    }
+
+    @Test
+    void requiresEvictionPressureBeforeSwitch() {
+        CacheEngine<String, Integer> cache = new CacheEngine<>(2, new FifoPolicy<>());
+
+        AdaptiveControllerConfig config = new AdaptiveControllerConfig(
+                0.50, 0.50, 1, 0.0, 0, 1);
+        AdaptiveController<String, Integer> controller =
+                new AdaptiveController<>(cache, config);
+
+        assertTrue(controller.evaluate(lfuClassification()).isEmpty());
+        assertEquals(ReplacementPolicyType.FIFO, cache.getActivePolicyType());
+
+        cache.put("A", 1);
+        cache.put("B", 2);
+        cache.put("C", 3);
+
+        assertEquals(
+                Optional.of(ReplacementPolicyType.LFU),
+                controller.evaluate(lfuClassification()));
+        assertEquals(ReplacementPolicyType.LFU, cache.getActivePolicyType());
+    }
+
+    @Test
+    void noPressureEvaluationPreservesPendingConfirmation() {
+        CacheEngine<String, Integer> cache = new CacheEngine<>(2, new FifoPolicy<>());
+
+        AdaptiveControllerConfig config = new AdaptiveControllerConfig(
+                0.50, 0.50, 3, 0.0, 0, 1);
+        AdaptiveController<String, Integer> controller =
+                new AdaptiveController<>(cache, config);
+
+        assertTrue(controller.evaluate(lfuClassification()).isEmpty());
+
+        cache.put("A", 1);
+        cache.put("B", 2);
+        cache.put("C", 3);
+
+        assertTrue(controller.evaluate(lfuClassification()).isEmpty());
+
+        assertTrue(controller.evaluate(lfuClassification()).isEmpty());
+
+        cache.put("D", 4);
+        assertTrue(controller.evaluate(lfuClassification()).isEmpty());
+
+        cache.put("E", 5);
+
+        assertEquals(
+                Optional.of(ReplacementPolicyType.LFU),
+                controller.evaluate(lfuClassification()));
+        assertEquals(ReplacementPolicyType.LFU, cache.getActivePolicyType());
+    }
+
     private AdaptiveController<String, Integer> controller(
             CacheEngine<String, Integer> cache,
             int requiredEvaluations) {
 
-        AdaptiveControllerConfig config = new AdaptiveControllerConfig(0.50, 0.50, requiredEvaluations);
+        AdaptiveControllerConfig config = new AdaptiveControllerConfig(
+                0.50, 0.50, requiredEvaluations, 0.0, 0, 0);
 
         return new AdaptiveController<>(cache, config);
     }

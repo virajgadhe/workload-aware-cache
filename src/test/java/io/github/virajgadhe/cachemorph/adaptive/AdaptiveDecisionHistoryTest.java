@@ -23,7 +23,7 @@ class AdaptiveDecisionHistoryTest {
 
         AdaptiveController<String, Integer> controller = new AdaptiveController<>(
                 engine,
-                new AdaptiveControllerConfig(0.50, 0.50, 3),
+                new AdaptiveControllerConfig(0.50, 0.50, 3, 0.0, 0, 0),
                 true);
 
         controller.evaluate(noData(), 1);
@@ -91,7 +91,7 @@ class AdaptiveDecisionHistoryTest {
 
         AdaptiveController<String, Integer> controller = new AdaptiveController<>(
                 engine,
-                new AdaptiveControllerConfig(0.50, 0.50, 1));
+                new AdaptiveControllerConfig(0.50, 0.50, 1, 0.0, 0, 0));
 
         controller.evaluate(lru(), 1);
 
@@ -106,7 +106,7 @@ class AdaptiveDecisionHistoryTest {
 
         AdaptiveController<String, Integer> controller = new AdaptiveController<>(
                 engine,
-                new AdaptiveControllerConfig(0.50, 0.50, 3),
+                new AdaptiveControllerConfig(0.50, 0.50, 3, 0.0, 0, 0),
                 true,
                 policy -> {
                     throw new IllegalStateException(
