@@ -20,10 +20,10 @@ class AdaptiveCacheTest {
     void switchesPolicyWhenWorkloadWindowBecomesFull() {
 
         AdaptiveCache<String, Integer> cache = new AdaptiveCache<>(
-                4,
+                1,
                 4,
                 new FifoPolicy<>(),
-                new AdaptiveControllerConfig(0.50, 0.50, 1));
+                new AdaptiveControllerConfig(0.20, 0.50, 1, 0.0, 0, 1));
 
         cache.put("A", 10);
 
@@ -39,8 +39,8 @@ class AdaptiveCacheTest {
                 ReplacementPolicyType.FIFO,
                 cache.getActivePolicyType());
 
-        // The fourth request completes a single-key workload window.
-        cache.put("A", 10);
+        // The fourth request completes the window and causes an eviction.
+        cache.put("B", 20);
 
         assertEquals(
                 ReplacementPolicyType.LFU,
@@ -51,7 +51,7 @@ class AdaptiveCacheTest {
                 cache.getCurrentWorkloadProfile().getRequestCount());
 
         assertEquals(
-                1,
+                2,
                 cache.getCurrentWorkloadProfile().getUniqueKeyCount());
     }
 
@@ -62,7 +62,7 @@ class AdaptiveCacheTest {
                 4,
                 4,
                 new FifoPolicy<>(),
-                new AdaptiveControllerConfig(0.50, 0.50, 1));
+                new AdaptiveControllerConfig(0.50, 0.50, 1, 0.0, 0, 0));
 
         cache.put("A", 10);
         cache.put("B", 20);
@@ -84,6 +84,53 @@ class AdaptiveCacheTest {
         assertEquals(20, cache.get("B").orElseThrow());
         assertEquals(30, cache.get("C").orElseThrow());
         assertEquals(40, cache.get("D").orElseThrow());
+    }
+
+    @Test
+    void doesNotSwitchWithoutEvictionPressure() {
+
+        AdaptiveCache<String, Integer> cache = new AdaptiveCache<>(
+                4,
+                4,
+                new FifoPolicy<>(),
+                new AdaptiveControllerConfig(0.20, 0.50, 1, 0.0, 0, 1));
+
+        cache.put("A", 10);
+        cache.put("A", 10);
+        cache.put("A", 10);
+        cache.put("A", 10);
+
+        assertEquals(
+                ReplacementPolicyType.FIFO,
+                cache.getActivePolicyType());
+    }
+
+    @Test
+    void evaluatesWorkloadAtReducedInterval() {
+
+        AdaptiveCache<String, Integer> cache = new AdaptiveCache<>(
+                8,
+                8,
+                new FifoPolicy<>(),
+                new AdaptiveControllerConfig(0.50, 0.50, 3, 0.0, 0, 0),
+                true);
+
+        cache.put("A", 1);
+        cache.put("B", 2);
+        cache.put("C", 3);
+        cache.put("D", 4);
+        cache.put("E", 5);
+        cache.put("F", 6);
+        cache.put("G", 7);
+        cache.put("H", 8);
+        cache.get("A");
+        cache.get("B");
+
+        assertEquals(
+                java.util.List.of(8L, 10L),
+                cache.getWorkloadProfileHistory().stream()
+                        .map(record -> record.eventSequence())
+                        .toList());
     }
 
     @Test
@@ -201,7 +248,7 @@ class AdaptiveCacheTest {
                 2,
                 1,
                 new FifoPolicy<>(),
-                new AdaptiveControllerConfig(0.50, 0.50, 1),
+                new AdaptiveControllerConfig(0.50, 0.50, 1, 0.0, 0, 0),
                 false,
                 policyType -> switch (policyType) {
                     case FIFO -> new FifoPolicy<>();

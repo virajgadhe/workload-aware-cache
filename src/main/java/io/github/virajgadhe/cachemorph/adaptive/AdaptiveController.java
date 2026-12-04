@@ -26,6 +26,8 @@ public final class AdaptiveController<K, V> {
     private ReplacementPolicyType pendingPolicy;
     private int consecutiveRecommendations;
     private long implicitEvaluationSequence;
+    private long lastObservedEvictionCount;
+    private int cooldownRemaining;
 
     public AdaptiveController(
             CacheEngine<K, V> cacheEngine,
@@ -107,8 +109,15 @@ public final class AdaptiveController<K, V> {
         ReplacementPolicyType activeBefore =
                 cacheEngine.getActivePolicyType();
 
+        long evictionsSinceLastEvaluation = observeEvictions();
+
+        boolean coolingDown = cooldownRemaining > 0;
+        if (coolingDown) {
+            cooldownRemaining--;
+        }
+
         Optional<ReplacementPolicyType> candidate =
-                selectCandidatePolicy(classification);
+                selectCandidatePolicy(classification, activeBefore);
 
         if (candidate.isEmpty()) {
             resetPendingRecommendation();
@@ -153,6 +162,52 @@ public final class AdaptiveController<K, V> {
             return Optional.empty();
         }
 
+        if (coolingDown) {
+            resetPendingRecommendation();
+
+            record(
+                    eventSequence,
+                    classification,
+                    candidate,
+                    0,
+                    AdaptiveDecisionRecord.Action.RETAINED,
+                    activeBefore,
+                    activeBefore,
+                    0,
+                    detailedTracingEnabled
+                            ? reason + " A policy switch recently occurred; cooldown is still active."
+                            : null,
+                    null);
+
+            return Optional.empty();
+        }
+
+        if (evictionsSinceLastEvaluation
+                < config.getMinimumEvictionsPerEvaluation()) {
+            int preservedConfirmations = pendingPolicy == recommended
+                    ? consecutiveRecommendations
+                    : 0;
+
+            record(
+                    eventSequence,
+                    classification,
+                    candidate,
+                    preservedConfirmations,
+                    AdaptiveDecisionRecord.Action.RETAINED,
+                    activeBefore,
+                    activeBefore,
+                    0,
+                    detailedTracingEnabled
+                            ? reason + " Only " + evictionsSinceLastEvaluation
+                                    + " eviction(s) occurred since the previous evaluation, below the required "
+                                    + config.getMinimumEvictionsPerEvaluation()
+                                    + "; no switch without cache pressure. Any pending confirmation is preserved."
+                            : null,
+                    null);
+
+            return Optional.empty();
+        }
+
         updatePendingRecommendation(recommended);
         int confirmationCount = consecutiveRecommendations;
 
@@ -189,6 +244,7 @@ public final class AdaptiveController<K, V> {
                     cacheEngine.getActivePolicyType();
 
             resetPendingRecommendation();
+            cooldownRemaining = config.getCooldownEvaluations();
 
             record(
                     eventSequence,
@@ -282,19 +338,21 @@ public final class AdaptiveController<K, V> {
         if (recommended == ReplacementPolicyType.LFU) {
             return String.format(
                     Locale.ROOT,
-                    "Frequency concentration %.3f reached LFU threshold %.3f; LFU has priority.",
+                    "Frequency concentration %.3f meets LFU threshold %.3f or remains within hysteresis margin %.3f.",
                     concentration,
-                    config.getLfuConcentrationThreshold());
+                    config.getLfuConcentrationThreshold(),
+                    config.getHysteresisMargin());
         }
 
         if (recommended == ReplacementPolicyType.LRU) {
             return String.format(
                     Locale.ROOT,
-                    "Concentration %.3f is below LFU threshold %.3f, while reuse rate %.3f reached LRU threshold %.3f.",
+                    "Concentration %.3f is below LFU threshold %.3f, while reuse rate %.3f meets LRU threshold %.3f or remains within hysteresis margin %.3f.",
                     concentration,
                     config.getLfuConcentrationThreshold(),
                     reuseRate,
-                    config.getLruReuseRateThreshold());
+                    config.getLruReuseRateThreshold(),
+                    config.getHysteresisMargin());
         }
 
         return String.format(
@@ -306,12 +364,28 @@ public final class AdaptiveController<K, V> {
                 config.getLruReuseRateThreshold());
     }
 
+    private long observeEvictions() {
+
+        long evictionCount = cacheEngine.getEvictionCount();
+        long evictionsSinceLastEvaluation =
+                evictionCount - lastObservedEvictionCount;
+
+        lastObservedEvictionCount = evictionCount;
+
+        return evictionsSinceLastEvaluation;
+    }
+
     private Optional<ReplacementPolicyType> selectCandidatePolicy(
-            WorkloadClassification classification) {
+            WorkloadClassification classification,
+            ReplacementPolicyType activePolicy) {
 
         if (classification.getOperationMix()
                 == WorkloadClassification.OperationMix.NO_DATA) {
             return Optional.empty();
+        }
+
+        if (isPolicySuitable(activePolicy, classification)) {
+            return Optional.of(activePolicy);
         }
 
         if (classification.getFrequencyConcentration()
@@ -325,6 +399,28 @@ public final class AdaptiveController<K, V> {
         }
 
         return Optional.of(ReplacementPolicyType.FIFO);
+    }
+
+    private boolean isPolicySuitable(
+            ReplacementPolicyType policy,
+            WorkloadClassification classification) {
+
+        double concentration = classification.getFrequencyConcentration();
+        double reuseRate = classification.getReuseRate();
+        double margin = config.getHysteresisMargin();
+
+        return switch (policy) {
+            case LFU -> concentration
+                    >= config.getLfuConcentrationThreshold() - margin;
+            case LRU -> concentration
+                    < config.getLfuConcentrationThreshold()
+                    && reuseRate
+                    >= config.getLruReuseRateThreshold() - margin;
+            case FIFO -> concentration
+                    < config.getLfuConcentrationThreshold()
+                    && reuseRate
+                    < config.getLruReuseRateThreshold();
+        };
     }
 
     private void updatePendingRecommendation(

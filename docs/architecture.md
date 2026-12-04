@@ -112,16 +112,22 @@ The Adaptive Controller evaluates the classified workload and recommends a repla
 
 The default policy-selection rules are:
 
-| Condition                                                                     | Recommendation      |
-| ----------------------------------------------------------------------------- | ------------------- |
-| No workload data is available                                                 | No candidate policy |
-| Workload concentration is greater than or equal to the LFU threshold (`0.50`) | LFU                 |
-| Otherwise, reuse rate is greater than or equal to the LRU threshold (`0.50`)  | LRU                 |
-| Neither threshold is reached                                                  | FIFO                |
+| Condition                                                                      | Recommendation      |
+| ------------------------------------------------------------------------------ | ------------------- |
+| No workload data is available                                                  | No candidate policy |
+| Workload concentration is greater than or equal to the LFU threshold (`0.08`)  | LFU                 |
+| Otherwise, reuse rate is greater than or equal to the LRU threshold (`0.75`)   | LRU                 |
+| Neither threshold is reached                                                   | FIFO                |
 
-LFU has priority when both the concentration and reuse-rate conditions qualify. Operation mix is not used to choose the policy.
+LFU has priority when both the concentration and reuse-rate conditions qualify. Operation mix is not used to choose the policy. The thresholds are calibrated against the normalized concentration and reuse values produced by the sliding window; the previous `0.50` concentration threshold was above the range observed for skewed windows.
 
-To reduce unnecessary switches caused by temporary workload fluctuations, the controller requires **three consecutive identical recommendations** before requesting a policy change.
+The controller also applies:
+
+- A hysteresis margin (`0.02`) so the active policy can remain selected near a threshold.
+- Three consecutive identical recommendations before a policy change.
+- A cooldown of four evaluations after a successful switch.
+- An eviction-pressure gate that requires at least one eviction between evaluations before switching.
+- Evaluation every quarter of a window (`max(1, windowCapacity / 4)`) rather than on every cache event.
 
 ### 3.5 Performance Analyzer
 

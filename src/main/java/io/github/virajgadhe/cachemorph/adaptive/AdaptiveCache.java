@@ -32,6 +32,7 @@ public final class AdaptiveCache<K, V> {
     private final AdaptiveController<K, V> adaptiveController;
     private final boolean detailedTracingEnabled;
     private final List<WorkloadProfileHistoryRecord<K>> workloadProfileHistory;
+    private final int evaluationInterval;
 
     private long adaptiveFailureCount;
     private AdaptiveFailure lastAdaptiveFailure;
@@ -98,6 +99,7 @@ public final class AdaptiveCache<K, V> {
         this.workloadProfileHistory = detailedTracingEnabled
                 ? new ArrayList<>()
                 : List.of();
+        this.evaluationInterval = Math.max(1, windowCapacity / 4);
 
         this.workloadAnalyzer = new WorkloadAnalyzer<>(windowCapacity);
         this.workloadClassifier = new WorkloadClassifier();
@@ -191,6 +193,10 @@ public final class AdaptiveCache<K, V> {
         workloadAnalyzer.onEvent(event);
 
         if (!workloadAnalyzer.isWindowFull()) {
+            return;
+        }
+
+        if (event.sequence() % evaluationInterval != 0) {
             return;
         }
 
